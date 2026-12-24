@@ -1,0 +1,78 @@
+{
+ "version": 1,
+ "replay": "final2",
+ "period": "2026-10-27..2026-12-03",
+ "note": "MT5 robots: gold, silver, EUR/USD (replay final2, 27.10-03.12) + US funds QQQM/IWM in New York (replay final_us, 27.10-07.12, added 08.12); options are not in the replay",
+ "sessions": {
+  "asia": {
+   "avg_pnl": 175.8,
+   "trades": 13.39,
+   "red_pct": 50.7,
+   "sessions": 28
+  },
+  "london": {
+   "avg_pnl": 331.99,
+   "trades": 2.79,
+   "red_pct": 44.9,
+   "sessions": 28
+  },
+  "us": {
+   "avg_pnl": 341.77,
+   "trades": 19.32,
+   "red_pct": 50.5,
+   "sessions": 27
+  }
+ },
+ "robots": {
+  "EURUSD ORB|london": {
+   "trades": 35,
+   "pnl": 7345.8,
+   "red_pct": 45.7
+  },
+  "EURUSD ORB|us": {
+   "trades": 13,
+   "pnl": 5755.8,
+   "red_pct": 38.5
+  },
+  "GOLD ORB|asia": {
+   "trades": 49,
+   "pnl": 2955.34,
+   "red_pct": 40.8
+  },
+  "GOLD ORB|london": {
+   "trades": 43,
+   "pnl": 1949.99,
+   "red_pct": 44.2
+  },
+  "GOLD ORB|us": {
+   "trades": 31,
+   "pnl": 1521.84,
+   "red_pct": 45.2
+  },
+  "GOLD VWAP|asia": {
+   "trades": 160,
+   "pnl": 1191.49,
+   "red_pct": 50.6
+  },
+  "SILVER VWAP|asia": {
+   "trades": 166,
+   "pnl": 775.7,
+   "red_pct": 53.6
+  },
+  "IWM ORB|us": {
+   "trades": 32,
+   "pnl": 686.26,
+   "red_pct": 31.2
+  },
+  "QQQM TREND|us": {
+   "trades": 310,
+   "pnl": 738.11,
+   "red_pct": 52.3
+  },
+  "QQQM VWAP|us": {
+   "trades": 171,
+   "pnl": 670.28,
+   "red_pct": 52.6
+  }
+ }
+}

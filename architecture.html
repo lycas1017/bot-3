@@ -1,0 +1,200 @@
+<!DOCTYPE html>
+<html lang="bg">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>AI Forest Bot: поправена схема</title>
+  <style>
+    :root { color-scheme: dark; }
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+    body { font-family: 'Segoe UI', system-ui, -apple-system, Roboto, Arial, sans-serif; background: #020617; color: #f1f5f9; padding: 1.25rem; }
+    main { max-width: 1100px; margin: 0 auto; }
+    header { display: flex; flex-wrap: wrap; gap: 0.5rem 1rem; align-items: center; margin-bottom: 1rem; }
+    h1 { font-size: 1.35rem; font-weight: 700; }
+    header p { flex-basis: 100%; color: #a8b5c8; font-size: 0.875rem; line-height: 1.5; }
+    .tools { margin-left: auto; display: flex; gap: 0.5rem; }
+    button { font: inherit; font-size: 0.8125rem; color: #cbd5e1; background: #1e293b; border: 1px solid #475569; border-radius: 6px; padding: 0.35rem 0.75rem; cursor: pointer; }
+    button:hover { background: #334155; color: #fff; }
+    button:focus-visible { outline: 2px solid #fbbf24; outline-offset: 2px; }
+    .diagram { background: #070d1c; border: 1px solid #1e293b; border-radius: 0.75rem; padding: 0.5rem; overflow-x: auto; }
+    svg { display: block; width: 100%; max-width: 820px; min-width: 480px; margin: 0 auto; }
+    .cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(270px, 1fr)); gap: 1rem; margin-top: 1rem; }
+    .card { background: #0b1324; border: 1px solid #1e293b; border-radius: 0.75rem; padding: 1rem 1.25rem; }
+    h2 { font-size: 0.95rem; margin-bottom: 0.5rem; }
+    li { color: #a8b5c8; font-size: 0.8125rem; line-height: 1.5; margin: 0 0 0.35rem 1rem; }
+    code { font-family: 'Cascadia Mono', Consolas, ui-monospace, Menlo, monospace; color: #e2e8f0; }
+    footer { color: #94a3b8; font-size: 0.75rem; text-align: center; margin-top: 1rem; }
+    @media (max-width: 720px) { body { padding: 0.5rem; } .diagram { padding: 0.25rem; } }
+    @media print { * { -webkit-print-color-adjust: exact; print-color-adjust: exact; } .tools { display: none; } svg { max-height: 23cm; } .cards { break-before: page; } }
+  </style>
+</head>
+<body>
+  <main>
+    <header>
+      <h1>AI Forest Bot: поправена схема</h1>
+      <div class="tools"><button type="button" onclick="savePng(this)">Запази PNG</button><button type="button" onclick="window.print()">Печат или PDF</button></div>
+      <p>Поправена версия на диаграмата от GitDiagram, проверена по кода на бота от 24.12.2026.</p>
+    </header>
+    <div class="diagram">
+      <svg viewBox="0 0 720 1066" role="img" aria-label="Поправена архитектурна схема на AI Forest Bot">
+        <defs>
+          <style>
+          text { font-family: 'Segoe UI', system-ui, -apple-system, Roboto, Arial, sans-serif; dominant-baseline: central; }
+          .g1 rect { fill: #0b1324; stroke: #475569; } .g2 rect { fill: #131d33; stroke: #475569; }
+          .g1.new rect, .g2.new rect { stroke: #fbbf24; stroke-width: 1.5; }
+          .gt { fill: #f1f5f9; font-size: 15px; font-weight: 600; } .gs { fill: #cbd5e1; font-size: 12.5px; font-weight: 600; }
+          .gf, .gf2, .f, .mono { font-family: 'Cascadia Mono', Consolas, ui-monospace, Menlo, monospace; }
+          .gf, .gf2 { fill: #94a3b8; font-size: 12px; font-weight: 400; }
+          .b rect { fill: #1e293b; stroke: #64748b; }
+          .b.new rect { fill: #2a2110; stroke: #fbbf24; stroke-width: 1.5; }
+          .b.off rect { fill: #0f172a; stroke: #64748b; stroke-dasharray: 5 4; }
+          .n { fill: #f1f5f9; font-size: 13.5px; font-weight: 600; text-anchor: middle; }
+          .f { fill: #a8b5c8; font-size: 11.5px; text-anchor: middle; } .s { fill: #a8b5c8; font-size: 12px; text-anchor: middle; }
+          .b.new .f { fill: #fcd34d; } .b.off .n { fill: #a8b5c8; }
+          .l { text-anchor: start; } .r { text-anchor: end; }
+          .a { fill: none; stroke: #94a3b8; stroke-width: 1.5; } .a.new { stroke: #fbbf24; } .a.off { stroke-dasharray: 5 4; }
+          .lb { fill: #cbd5e1; font-size: 12px; } .lb.new { fill: #fcd34d; } .lb.mono { font-size: 11.5px; }
+        </style>
+          <marker id="h-same" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 1 L9 5 L0 9 z" fill="#94a3b8"/></marker>
+          <marker id="h-new" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 1 L9 5 L0 9 z" fill="#fbbf24"/></marker>
+        </defs>
+        <g class="g1 "><rect x="394" y="98" width="306" height="134" rx="12"/><text class="gt" x="406" y="117">Телефон<tspan class="gf" dx="8">phone_app</tspan></text></g>
+        <g class="g1 "><rect x="20" y="292" width="334" height="384" rx="12"/><text class="gt" x="32" y="311">AI бот<tspan class="gf" dx="8">sync_bot</tspan></text><text class="s l" x="32" y="328">злато, решава веднъж на час</text></g>
+        <g class="g1 "><rect x="394" y="292" width="306" height="384" rx="12"/><text class="gt" x="406" y="311">Градът<tspan class="gf" dx="8">city_bot</tspan></text><text class="s l" x="406" y="328">46 робота, 1-минутни свещи, само симулация</text></g>
+        <g class="g1 new"><rect x="20" y="736" width="242" height="164" rx="12"/><text class="gt" x="32" y="755">Процес на сметката</text></g>
+        <g class="g1 "><rect x="318" y="736" width="382" height="164" rx="12"/><text class="gt" x="330" y="755">Проверки и поръчка</text></g>
+        <path class="a new" d="M290 70 L290 108" marker-end="url(#h-new)"/>
+        <path class="a same" d="M430 72 L430 96" marker-end="url(#h-same)" marker-start="url(#h-same)"/>
+        <path class="a new" d="M150 133 L198 133" marker-end="url(#h-new)"/>
+        <path class="a new" d="M356 133 L392 133" marker-end="url(#h-new)" marker-start="url(#h-new)"/>
+        <path class="a new" d="M240 156 L240 290" marker-end="url(#h-new)"/>
+        <path class="a new" d="M267 388 L267 410" marker-end="url(#h-new)"/>
+        <path class="a new" d="M187 458 L187 480" marker-end="url(#h-new)"/>
+        <path class="a new" d="M354 357 L392 357" marker-end="url(#h-new)"/>
+        <path class="a new" d="M330 292 L330 272 L374 272 L374 165 L404 165" marker-end="url(#h-new)"/>
+        <path class="a new" d="M440 232 L440 290" marker-end="url(#h-new)"/>
+        <path class="a new" d="M600 292 L600 234" marker-end="url(#h-new)"/>
+        <path class="a new" d="M70 676 L70 734" marker-end="url(#h-new)"/>
+        <path class="a new" d="M170 736 L170 678" marker-end="url(#h-new)"/>
+        <path class="a new" d="M489 664 L489 734" marker-end="url(#h-new)"/>
+        <path class="a off" d="M636 664 L636 734" marker-end="url(#h-same)"/>
+        <path class="a same" d="M262 818 L316 818" marker-end="url(#h-same)"/>
+        <path class="a same" d="M509 900 L509 950" marker-end="url(#h-same)"/>
+        <path class="a new" d="M141 952 L141 902" marker-end="url(#h-new)"/>
+        <g class="g2 new"><rect x="32" y="482" width="310" height="102" rx="8"/><text class="gs" x="44" y="498">Поне 1 от 2 трябва да потвърди</text></g>
+        <g class="g2 new"><rect x="406" y="548" width="166" height="116" rx="8"/><text class="gs" x="418" y="564">Спират и AI бота</text></g>
+        <g class="b same"><rect x="250" y="24" width="220" height="46" rx="6"/><text class="n" x="360.0" y="38.5">Вие</text><text class="s" x="360.0" y="55.5">компютър или телефон</text></g>
+        <g class="b same"><rect x="20" y="110" width="130" height="46" rx="6"/><text class="n" x="85.0" y="124.5">Инсталатор</text><text class="f" x="85.0" y="141.5">install_bot</text></g>
+        <g class="b new"><rect x="200" y="110" width="154" height="46" rx="6"/><text class="n" x="277.0" y="124.5">Старт</text><text class="f" x="277.0" y="141.5">start_bot.cmd</text></g>
+        <g class="b off"><rect x="20" y="184" width="130" height="46" rx="6"/><text class="n" x="85.0" y="198.5">За една сметка</text><text class="f" x="85.0" y="215.5">live_bot</text></g>
+        <g class="b new"><rect x="406" y="132" width="135" height="46" rx="6"/><text class="n" x="473.5" y="146.5">Статус</text><text class="f" x="473.5" y="163.5">phone_status</text></g>
+        <g class="b new"><rect x="553" y="132" width="135" height="46" rx="6"/><text class="n" x="620.5" y="146.5">3D град</text><text class="f" x="620.5" y="163.5">city_page</text></g>
+        <g class="b same"><rect x="406" y="190" width="282" height="30" rx="6"/><text class="n l" x="416" y="205.0">Известия</text><text class="f r" x="678" y="205.0">notifier</text></g>
+        <g class="b same"><rect x="32" y="342" width="149" height="46" rx="6"/><text class="n" x="106.5" y="356.5">Сметки</text><text class="f" x="106.5" y="373.5">accounts</text></g>
+        <g class="b same"><rect x="193" y="342" width="149" height="46" rx="6"/><text class="n" x="267.5" y="356.5">Показатели</text><text class="f" x="267.5" y="373.5">features</text></g>
+        <g class="b new"><rect x="32" y="412" width="310" height="46" rx="6"/><text class="n" x="187.0" y="426.5">Bollinger дава посоката</text><text class="f" x="187.0" y="443.5">strategy_bollinger</text></g>
+        <g class="b same"><rect x="42" y="508" width="290" height="30" rx="6"/><text class="n l" x="52" y="523.0">ML модел</text><text class="f r" x="322" y="523.0">model_io, train_model</text></g>
+        <g class="b new"><rect x="42" y="544" width="290" height="30" rx="6"/><text class="n l" x="52" y="559.0">Fibonacci</text><text class="f r" x="322" y="559.0">strategy_fibonacci</text></g>
+        <g class="b new"><rect x="32" y="594" width="310" height="30" rx="6"/><text class="n l" x="42" y="609.0">Решението</text><text class="f r" x="332" y="609.0">signal_engine</text></g>
+        <g class="b off"><rect x="32" y="634" width="310" height="30" rx="6"/><text class="n l" x="42" y="649.0">Копира от Telegram</text><text class="f r" x="332" y="649.0">signal_copier</text></g>
+        <g class="b new"><rect x="406" y="342" width="282" height="46" rx="6"/><text class="n" x="547.0" y="356.5">Отчети</text><text class="f" x="547.0" y="373.5">bot_reports</text></g>
+        <g class="b same"><rect x="406" y="402" width="282" height="92" rx="6"/><text class="n" x="547.0" y="422.5">Скалпери</text><text class="f" x="547.0" y="439.5">scalp_strategies</text><text class="s" x="547.0" y="456.5">VWAP, тренд по 50 EMA,</text><text class="s" x="547.0" y="473.5">пробив на първите 15 минути</text></g>
+        <g class="b new"><rect x="406" y="504" width="282" height="32" rx="6"/><text class="n l" x="416" y="520.0">369</text><text class="f r" x="678" y="520.0">strategy_369_detector</text></g>
+        <g class="b new"><rect x="416" y="574" width="146" height="36" rx="6"/><text class="f" x="489.0" y="592.0">brake.json</text></g>
+        <g class="b new"><rect x="416" y="616" width="146" height="36" rx="6"/><text class="f" x="489.0" y="634.0">news_calendar.json</text></g>
+        <g class="b same"><rect x="584" y="548" width="104" height="116" rx="6"/><text class="n" x="636.0" y="580.5">Поръчки</text><text class="f" x="636.0" y="597.5">scalp_brokers</text><text class="s" x="636.0" y="614.5">MT5, Alpaca,</text><text class="s" x="636.0" y="631.5">Yahoo</text></g>
+        <text class="gf2" x="32" y="775">account_worker</text>
+        <g class="b same"><rect x="32" y="786" width="218" height="48" rx="6"/><text class="n" x="141.0" y="801.5">Връзка и свещи</text><text class="f" x="141.0" y="818.5">data_utils</text></g>
+        <g class="b same"><rect x="32" y="840" width="218" height="48" rx="6"/><text class="n" x="141.0" y="855.5">Бутонът Algo Trading</text><text class="f" x="141.0" y="872.5">mt5_autostart</text></g>
+        <text class="gf2" x="330" y="775">trading_core</text>
+        <g class="b same"><rect x="330" y="786" width="358" height="30" rx="6"/><text class="n l" x="340" y="801.0">Лот и дневен лимит</text><text class="f r" x="678" y="801.0">risk_manager</text></g>
+        <g class="b same"><rect x="330" y="822" width="358" height="30" rx="6"/><text class="n l" x="340" y="837.0">Разходи и дневник</text><text class="f r" x="678" y="837.0">execution_costs</text></g>
+        <g class="b same"><rect x="330" y="858" width="358" height="30" rx="6"/><text class="n l" x="340" y="873.0">Пауза за новини</text><text class="f r" x="678" y="873.0">news_guard</text></g>
+        <g class="b same"><rect x="20" y="952" width="680" height="46" rx="6"/><text class="n" x="360.0" y="966.5">MetaTrader 5</text><text class="s" x="360.0" y="983.5">демо сметка</text></g>
+        <text class="lb new" x="374" y="338" text-anchor="middle">пуска</text>
+        <text class="lb new" x="374" y="374" text-anchor="middle">и пази</text>
+        <text class="lb new mono" x="366" y="224" text-anchor="end">status.json</text>
+        <text class="lb new mono" x="448" y="262" text-anchor="start">city_control.json</text>
+        <text class="lb new mono" x="608" y="262" text-anchor="start">city.json</text>
+        <text class="lb new" x="78" y="706" text-anchor="start">сигнал</text>
+        <text class="lb new" x="178" y="706" text-anchor="start">свещи</text>
+        <text class="lb new" x="497" y="706" text-anchor="start">спират входа</text>
+        <text class="lb off" x="644" y="706" text-anchor="start">поръчки</text>
+        <text class="lb same" x="517" y="926" text-anchor="start">поръчки</text>
+        <text class="lb new" x="149" y="926" text-anchor="start">цени и свещи</text>
+        <g class="b new"><rect x="20" y="1029" width="18" height="14" rx="3"/></g>
+        <text class="lb same" x="46" y="1036" text-anchor="start">добавено или поправено</text>
+        <g class="b same"><rect x="232" y="1029" width="18" height="14" rx="3"/></g>
+        <text class="lb same" x="258" y="1036" text-anchor="start">както в GitDiagram</text>
+        <g class="b off"><rect x="418" y="1029" width="18" height="14" rx="3"/></g>
+        <text class="lb same" x="444" y="1036" text-anchor="start">не се ползва в момента</text>
+      </svg>
+    </div>
+    <div class="cards">
+      <div class="card">
+        <h2>Добавено</h2>
+        <ul>
+          <li>Активната стратегия Bollinger и потвържденията ML и Fibonacci.</li>
+          <li>369 Time &amp; Price: три робота в града (24.12).</li>
+          <li><code>signal_engine</code>: едно решение за бота и за <code>strategy_backtest</code> (24.12).</li>
+          <li><code>brake.json</code> и <code>news_calendar.json</code>: градът ги пише, а AI ботът се съобразява с тях.</li>
+          <li><code>start_bot.cmd</code>, <code>phone_status</code> и <code>bot_reports</code>.</li>
+        </ul>
+      </div>
+      <div class="card">
+        <h2>Поправено</h2>
+        <ul>
+          <li>Градът се пуска от <code>sync_bot</code>, не от вас. Падне ли, той го пуска отново (24.12).</li>
+          <li>Пробивът вече не „потвърждава“ Bollinger: двата винаги сочеха обратното (24.12).</li>
+          <li><code>account_worker</code> получава сигнала и е част от изпълнението.</li>
+          <li><code>risk_manager</code> е вътре в <code>trading_core</code>, а <code>scalp_strategies</code> в <code>city_bot</code>.</li>
+          <li><code>city_page</code> е 3D градът, не страница за статус.</li>
+        </ul>
+      </div>
+      <div class="card">
+        <h2>Как се чете</h2>
+        <ul>
+          <li>Кутия в кутия: външната използва вътрешната.</li>
+          <li>Имената с дребен шрифт са файлове <code>.py</code>, освен ако не е посочено друго.</li>
+          <li>Градът смята лота си също с <code>risk_manager</code>.</li>
+          <li><code>train_model</code> се пуска на ръка.</li>
+        </ul>
+      </div>
+    </div>
+    <footer>Пунктирът показва какво не се ползва с настройките от 24.12.2026.</footer>
+  </main>
+  <script>
+    // Рисува схемата в картинка без външни библиотеки (работи и без интернет).
+    async function drawDiagram(scale) {
+      const svg = document.querySelector('.diagram svg').cloneNode(true);
+      svg.setAttribute('xmlns', 'http://www.w3.org/2000/svg');
+      svg.setAttribute('width', 720 * scale);
+      svg.setAttribute('height', 1066 * scale);
+      const img = new Image();
+      img.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(new XMLSerializer().serializeToString(svg));
+      await img.decode();
+      const canvas = document.createElement('canvas');
+      canvas.width = 720 * scale;
+      canvas.height = 1066 * scale;
+      const ctx = canvas.getContext('2d');
+      ctx.fillStyle = '#070d1c';
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+      ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+      return canvas;
+    }
+    async function savePng(button) {
+      const text = button.textContent;
+      try {
+        const link = document.createElement('a');
+        link.download = 'ai-forest-bot.png';
+        link.href = (await drawDiagram(2)).toDataURL('image/png');
+        link.click();
+        button.textContent = 'Запазено';
+      } catch (error) {
+        button.textContent = 'Не стана';
+      }
+      setTimeout(() => { button.textContent = text; }, 2000);
+    }
+  </script>
+</body>
+</html>

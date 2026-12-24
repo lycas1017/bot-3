@@ -1,0 +1,46 @@
+# accounts.toml: кои сметки в MetaTrader 5 търгуват по един и същ сигнал (sync_bot.py).
+#
+# Копирай този файл като accounts.toml и го нагласи. Ако accounts.toml липсва,
+# sync_bot.py го създава сам с отворения в момента MT5 (само DRY RUN).
+#
+# ВАЖНО: всяка сметка е в ОТДЕЛНА инсталация на MetaTrader 5 (отделна папка с
+# terminal64.exe). Пакетът MetaTrader5 за Python се свързва само с един терминал
+# в един процес, затова sync_bot.py пуска по един процес за всяка сметка.
+# Влез ръчно веднъж във всеки терминал и отметни "Save password".
+# Ботът НИКОГА не пише пароли и не сменя сметката в терминала.
+#
+# Пътищата за Windows пиши в ЕДИНИЧНИ кавички: 'C:\Program Files\MetaTrader 5\terminal64.exe'
+
+[defaults]                      # важи за всички сметки, освен ако сметката не каже друго
+mode = "dry_run"                # "dry_run" = само логва; "live" = праща поръчки (и DRY_RUN = False в config.py)
+risk_percent = 1.0              # % от баланса на ТАЗИ сметка, риск на една сделка (най-много 5)
+max_daily_loss_percent = 3.0    # спира за деня при тази загуба (най-много 20)
+max_open_positions = 1          # позиции по символа в тази сметка (най-много 5)
+
+[[account]]
+name = "demo1"                  # кратко име (латиница, цифри, - и _), вижда се в логовете
+terminal = 'C:\Program Files\MetaTrader 5\terminal64.exe'
+signal_source = true            # свещите за сигнала идват от тук; ако терминалът падне, ботът минава на следващия
+# login = 12345678              # по избор: търгувай САМО ако терминалът е на тази сметка.
+#                               # Без login ботът следва сметката, в която си влязъл в MT5.
+# server = "MetaQuotes-Demo"    # по избор: и само на този сървър (точно както пише в MT5)
+# symbol = "XAUUSD"             # по избор: точното име при брокера. Без него се търси само (XAUUSDm, GOLD...)
+
+[[account]]
+name = "demo2"
+terminal = 'C:\MT5\Demo2\terminal64.exe'
+portable = true                 # true, ако тази инсталация се пуска с /portable
+risk_percent = 0.5              # всяка сметка може да има свой риск
+enabled = false                 # false = пропусни тази сметка
+
+# Реална сметка търгува САМО ако са изпълнени всички 5 условия (препоръчително и server = "..."):
+#   1) login = точният номер на сметката   2) allow_real = true   3) mode = "live"
+#   4) DRY_RUN = False в config.py          5) потвърждаваш с YES при старт (или пускаш с --yes)
+# Иначе ботът там само наблюдава и записва какво би направил.
+[[account]]
+name = "real1"
+terminal = 'C:\MT5\Real\terminal64.exe'
+# login = 87654321
+mode = "dry_run"
+allow_real = false
+enabled = false

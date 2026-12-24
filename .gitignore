@@ -1,0 +1,22 @@
+# Лични данни и генерирани файлове: не се качват в git
+.env
+model.pkl
+logs/
+backtest_equity.png
+__pycache__/
+
+# локални настройки и генерирани файлове
+accounts.toml
+STOP
+mql5/AI_Forest_Model.mqh
+start_bot.cmd
+stop_bot.cmd
+phone.cmd
+.phone_token
+phone_link.html
+
+# стари копия, архиви и файлове с ключове
+backup_*/
+*.zip
+alpaca*
+*.bak

@@ -1,0 +1,665 @@
+"""
+execution_costs.py
+------------------
+Колко струва изпълнението: всичко, което се губи между сигнала и сделката. Бектестът
+го няма, сметката го плаща: спред, приплъзване (slippage), закъснение, комисиона,
+суап и прекалено много сделки.
+
+  SpreadTracker     спредът всяка минута (logs/spread_<сметка>_<символ>_<месец>.csv):
+                    обичайният спред (медианата за 24 ч) и спредът по часове
+  check_entry()     проверките преди сделка: около rollover (полунощ у нас), необичайно
+                    широк спред, разход спрямо целта (TP), най-много сделки на ден
+  ExecutionJournal  всяка поръчка и всеки пропуснат сигнал (logs/executions_<сметка>.csv):
+                    цената, която ботът видя, срещу цената, която получи, спред, закъснение
+  summarize()       отчетът от историята на сделките в MT5 и дневника: разходите по видове,
+                    най-големият теч, пропуснатите сигнали, последните сделки
+  write_week_archive()  седмичният архив в logs/reports/ (CSV за Excel + JSON)
+
+Тук няма MetaTrader: данните идват отвън (trading_core.py), затова всичко се тества лесно.
+"""
+
+import csv
+import json
+import os
+import re
+import statistics
+import time
+from collections import deque, namedtuple
+from datetime import date, datetime, timedelta, timezone
+from datetime import time as dt_time
+
+COST_KINDS = ("spread", "slippage", "commission", "swap")
+SKIP_REASONS = ("rollover", "spread", "cost", "daily_cap", "lot", "news", "brake",  # 08.12: + новини, спирачка
+                "weekend", "stops")  # 10.12: + петък вечер (AI ботът), стоп твърде близо до цената
+EXIT_NAMES = {4: "SL", 5: "TP", 6: "stop out", 0: "ръчно", 1: "ръчно", 2: "ръчно", 3: "бот"}
+
+
+def _f(v):
+    """Число от CSV/MT5 или None."""
+    if v is None or v == "":
+        return None
+    try:
+        x = float(v)
+    except (TypeError, ValueError):
+        return None
+    return x if x == x and abs(x) != float("inf") else None
+
+
+def _i(v):
+    x = _f(v)
+    return int(x) if x is not None else None
+
+
+def _median(values):
+    vals = [v for v in values if v is not None]
+    return statistics.median(vals) if vals else None
+
+
+def server_dt(ts):
+    """Секундите на брокера (MT5 ги дава като "UTC", а са часовникът на сървъра) -> дата и час."""
+    return datetime.fromtimestamp(int(ts), tz=timezone.utc).replace(tzinfo=None)
+
+
+def parse_server_dt(text):
+    """'2026-11-27 10:00:05' (часовникът на брокера) -> секунди на брокера, или None."""
+    try:
+        return int(datetime.strptime(text[:19], "%Y-%m-%d %H:%M:%S").replace(tzinfo=timezone.utc).timestamp())
+    except (TypeError, ValueError):
+        return None
+
+
+# ---------- часове: Ню Йорк и rollover ----------
+def _sunday(year, month, n):
+    """n-тата неделя на месеца."""
+    first = date(year, month, 1)
+    return first + timedelta(days=(6 - first.weekday()) % 7 + 7 * (n - 1))
+
+
+def new_york_offset_hours(now_utc) -> int:
+    """-4 (лятно време) или -5 спрямо UTC. Правилото в САЩ от 2007: от втората неделя на март
+    2:00 до първата неделя на ноември 2:00 местно време. Без tzdata (на Windows я няма)."""
+    y = now_utc.year
+    start = datetime.combine(_sunday(y, 3, 2), dt_time(7, 0), tzinfo=timezone.utc)
+    end = datetime.combine(_sunday(y, 11, 1), dt_time(6, 0), tzinfo=timezone.utc)
+    return -4 if start <= now_utc < end else -5
+
+
+def broker_offset(ts, rule="eu") -> int:
+    """Часовникът на брокера минус UTC [s] в момента ts (UTC). "eu" = източноевропейско време, както в
+    MetaQuotes-Demo: +2 ч, а от последната неделя на март до последната на октомври (01:00 UTC) +3 ч.
+    "ny" = Ню Йорк + 7 ч (много други брокери): лятното време се сменя по американския календар."""
+    now = datetime.fromtimestamp(ts, tz=timezone.utc)
+    if rule == "ny":
+        return (new_york_offset_hours(now) + 7) * 3600
+
+    def last_sunday(month):
+        d = datetime(now.year, month, 31, 1, tzinfo=timezone.utc)
+        return d - timedelta(days=(d.weekday() + 1) % 7)
+    return (3 if last_sunday(3) <= now < last_sunday(10) else 2) * 3600
+
+
+def rollover_utc(ny_day) -> datetime:
+    """17:00 в Ню Йорк на тази дата, в UTC (тогава брокерите сменят деня и смятат суапа)."""
+    guess = datetime(ny_day.year, ny_day.month, ny_day.day, 21, tzinfo=timezone.utc)
+    return (datetime(ny_day.year, ny_day.month, ny_day.day, 17, tzinfo=timezone.utc)
+            - timedelta(hours=new_york_offset_hours(guess)))
+
+
+def rollover_window(now_utc, before_min, after_min):
+    """(начало, край) в UTC на прозореца около rollover, който е сега или предстои."""
+    ny_today = (now_utc + timedelta(hours=new_york_offset_hours(now_utc))).date()
+    for shift in (-1, 0, 1):
+        center = rollover_utc(ny_today + timedelta(days=shift))
+        start, end = center - timedelta(minutes=before_min), center + timedelta(minutes=after_min)
+        if now_utc < end:
+            return start, end
+    center = rollover_utc(ny_today + timedelta(days=2))
+    return center - timedelta(minutes=before_min), center + timedelta(minutes=after_min)
+
+
+def local_hhmm(dt_utc, tz=None):
+    """Часът по часовника на компютъра (у нас), напр. '23:45'."""
+    return dt_utc.astimezone(tz).strftime("%H:%M")
+
+
+# ---------- проверките преди сделка ----------
+GuardResult = namedtuple("GuardResult", "ok reason text")
+GUARD_DEFAULTS = {
+    "rollover": True, "rollover_before": 15, "rollover_after": 75,
+    "max_spread_multiple": 3.0, "max_spread_points": 0.0,
+    "max_cost_share": 0.10, "max_trades_per_day": 6,
+}
+
+
+def guard_settings(cfg):
+    """Настройките от config.py (липсваща настройка = стойността по подразбиране)."""
+    g = dict(GUARD_DEFAULTS)
+    names = {"rollover": "ROLLOVER_GUARD", "rollover_before": "ROLLOVER_SKIP_BEFORE_MINUTES",
+             "rollover_after": "ROLLOVER_SKIP_AFTER_MINUTES", "max_spread_multiple": "MAX_SPREAD_MULTIPLE",
+             "max_spread_points": "MAX_SPREAD_POINTS", "max_cost_share": "MAX_COST_SHARE_OF_TARGET",
+             "max_trades_per_day": "MAX_TRADES_PER_DAY"}
+    for key, name in names.items():
+        if hasattr(cfg, name):
+            g[key] = getattr(cfg, name)
+    g["rollover_before"] = min(max(int(g["rollover_before"] or 0), 0), 180)
+    g["rollover_after"] = min(max(int(g["rollover_after"] or 0), 0), 360)
+    return g
+
+
+def check_entry(*, now_utc, spread_points, typical_points, cost_price, tp_dist, trades_today, settings, tz=None):
+    """Дали да влезем в сделка сега. Връща GuardResult(ok, причина, текст).
+    spread_points: спредът в момента (точки); typical_points: обичайният (None = още не е ясен);
+    cost_price: спред + комисиона на лот, в единици цена; tp_dist: разстоянието до TP (цена)."""
+    s = settings
+    if s["rollover"]:
+        start, end = rollover_window(now_utc, s["rollover_before"], s["rollover_after"])
+        if start <= now_utc < end:
+            return GuardResult(False, "rollover",
+                               f"около rollover (17:00 в Ню Йорк, {local_hhmm(start, tz)}-{local_hhmm(end, tz)} у нас) "
+                               f"спредът е широк, а златото спира за около час - без нова сделка до {local_hhmm(end, tz)}")
+    if spread_points is not None:
+        cap = float(s["max_spread_points"] or 0)
+        if cap > 0 and spread_points > cap:
+            return GuardResult(False, "spread", f"спредът е {spread_points:.0f} т. (лимит {cap:.0f} т.) - пропускам сделката")
+        mult = float(s["max_spread_multiple"] or 0)
+        if mult > 0 and typical_points and spread_points > mult * typical_points:
+            return GuardResult(False, "spread",
+                               f"спредът е {spread_points:.0f} т., а обичайният е {typical_points:.0f} т. "
+                               f"(повече от {mult:g} пъти) - пропускам сделката")
+    share_cap = float(s["max_cost_share"] or 0)
+    if share_cap > 0 and cost_price is not None and tp_dist and tp_dist > 0:
+        share = cost_price / tp_dist
+        if share > share_cap:
+            return GuardResult(False, "cost", f"спредът и комисионата са {share:.0%} от целта (TP), лимитът е "
+                                              f"{share_cap:.0%} - пропускам сделката")
+    cap_trades = int(s["max_trades_per_day"] or 0)
+    if cap_trades > 0 and trades_today >= cap_trades:
+        return GuardResult(False, "daily_cap", f"днес вече има {_deals(trades_today)} (лимит {cap_trades} на ден) - "
+                                               "без нови сделки до утре")
+    return GuardResult(True, "", "")
+
+
+def _deals(n) -> str:
+    return f"{n} сделка" if n == 1 else f"{n} сделки"
+
+
+def guards_text(settings, now_utc, tz=None) -> str:
+    """Кратко описание на проверките за лога и телефона."""
+    s, parts = settings, []
+    if s["rollover"]:
+        start, end = rollover_window(now_utc, s["rollover_before"], s["rollover_after"])
+        parts.append(f"без нови сделки {local_hhmm(start, tz)}-{local_hhmm(end, tz)} (rollover)")
+    if float(s["max_spread_multiple"] or 0) > 0:
+        parts.append(f"спред над {float(s['max_spread_multiple']):g}× обичайния")
+    if float(s["max_spread_points"] or 0) > 0:
+        parts.append(f"спред над {float(s['max_spread_points']):.0f} т.")
+    if float(s["max_cost_share"] or 0) > 0:
+        parts.append(f"разход над {float(s['max_cost_share']):.0%} от целта")
+    if int(s["max_trades_per_day"] or 0) > 0:
+        parts.append(f"до {_deals(int(s['max_trades_per_day']))} на ден")
+    return ", ".join(parts) if parts else "изключени"
+
+
+# ---------- спредът всяка минута ----------
+SPREAD_COLUMNS = ["минута_брокер", "минута_utc", "bid", "ask", "спред_точки", "макс_спред_точки"]
+
+
+class SpreadTracker:
+    """Спредът на символа: по един ред на минута (последният и най-големият в минутата), само
+    когато има нови цени (в почивните дни не пише нищо). Пази последните keep_days дни в паметта
+    и ги чете обратно от файла при пускане, за да знае обичайния спред веднага."""
+
+    def __init__(self, path_fmt, point, keep_days=8, log=None, now=None):
+        self.path_fmt = path_fmt      # път с {month} (YYYY-MM по часовника на брокера)
+        self.point = float(point or 0) or 0.01
+        self.keep = int(keep_days * 86400)
+        self.log = log
+        self.samples = deque()        # (минута по брокера [s], спредът в последния тик [т.], най-големият [т.])
+        self.offset = None            # часовникът на брокера минус UTC [s]
+        self._lags = deque(maxlen=25)
+        self._minute = self._cur = self._last_msc = None
+        self._write_errors = 0
+        self._load(time.time() if now is None else now)
+
+    # ---------- запис ----------
+    def sample(self, tick, now=None):
+        """Нов тик от MT5 (symbol_info_tick)."""
+        if tick is None:
+            return
+        bid, ask = _f(getattr(tick, "bid", None)), _f(getattr(tick, "ask", None))
+        if not bid or not ask or ask < bid:
+            return
+        msc = int(getattr(tick, "time_msc", 0) or int(tick.time) * 1000)
+        if msc == self._last_msc:
+            return  # няма нова цена от предишната проверка
+        self._last_msc = msc
+        now = time.time() if now is None else now
+        self._lags.append(int(tick.time) - now)
+        if len(self._lags) >= 5:
+            self.offset = int(round(statistics.median(self._lags) / 900.0)) * 900  # часова зона, точност 15 мин
+        minute = int(tick.time) // 60 * 60
+        if self._minute is not None and minute < self._minute:
+            return  # стара цена след прекъсване
+        pts = round((ask - bid) / self.point, 1)
+        if minute != self._minute:
+            self._flush()
+            self._minute, self._cur = minute, [bid, ask, pts, pts]
+        else:
+            self._cur[:3] = [bid, ask, pts]
+            self._cur[3] = max(self._cur[3], pts)
+
+    def _flush(self):
+        if self._minute is None or self._cur is None:
+            return
+        bid, ask, last, top = self._cur
+        self.samples.append((self._minute, last, top))
+        while self.samples and self.samples[0][0] < self._minute - self.keep:
+            self.samples.popleft()
+        self._write_row(self._minute, bid, ask, last, top)
+        self._minute = self._cur = None
+
+    def _path(self, month):
+        folder, name = os.path.split(self.path_fmt)
+        return os.path.join(folder, name.replace("{month}", month))
+
+    def _write_row(self, minute, bid, ask, last, top):
+        srv = server_dt(minute)
+        path = self._path(srv.strftime("%Y-%m"))
+        utc = "" if self.offset is None else server_dt(minute - self.offset).strftime("%Y-%m-%d %H:%M")
+        try:
+            os.makedirs(os.path.dirname(path) or ".", exist_ok=True)
+            new = not os.path.exists(path)
+            with open(path, "a", newline="", encoding="utf-8-sig") as f:
+                w = csv.writer(f)
+                if new:
+                    w.writerow(SPREAD_COLUMNS)
+                w.writerow([srv.strftime("%Y-%m-%d %H:%M"), utc, f"{bid:g}", f"{ask:g}", f"{last:.1f}", f"{top:.1f}"])
+        except OSError as e:
+            self._write_errors += 1
+            if self._write_errors == 1 and self.log is not None:
+                self.log.warning(f"Не мога да запиша спреда в {path}: {e}. Ботът продължава нормално.")
+
+    def _load(self, now):
+        """Последните дни от файловете (този и предишния месец), за да има обичаен спред веднага."""
+        rows = []
+        months = {(datetime.fromtimestamp(now, tz=timezone.utc) + timedelta(days=d)).strftime("%Y-%m")
+                  for d in (-35, -1, 0, 1)}
+        for month in sorted(months):
+            path = self._path(month)
+            try:
+                with open(path, newline="", encoding="utf-8-sig") as f:
+                    for r in csv.DictReader(f):
+                        srv = parse_server_dt((r.get("минута_брокер") or "") + ":00")
+                        last, top = _f(r.get("спред_точки")), _f(r.get("макс_спред_точки"))
+                        if srv is None or last is None:
+                            continue
+                        rows.append((srv, last, top if top is not None else last))
+                        utc = parse_server_dt((r.get("минута_utc") or "") + ":00")
+                        if utc is not None:
+                            self.offset = srv - utc
+            except OSError:
+                continue
+        if not rows:
+            return
+        rows.sort()
+        newest = rows[-1][0]
+        self.samples.extend(r for r in rows if r[0] >= newest - self.keep)
+
+    # ---------- какво знаем ----------
+    def current(self):
+        """Спредът в последния тик (точки) или None."""
+        if self._cur is not None:
+            return self._cur[2]
+        return self.samples[-1][1] if self.samples else None
+
+    def typical(self, hours=24, min_samples=60):
+        """Обичайният спред: медианата за последните `hours` часа (точки). None, докато няма поне
+        min_samples минути данни (за злато: около час след първото пускане)."""
+        if not self.samples:
+            return None
+        newest = self.samples[-1][0]
+        vals = [s[1] for s in self.samples if s[0] > newest - hours * 3600]
+        return statistics.median(vals) if len(vals) >= min_samples else None
+
+    def by_hour(self, days=7, tz=None):
+        """Медианата на спреда за всеки час от денонощието (0-23) за последните `days` дни.
+        По часовника на компютъра (у нас), ако вече се знае часовата зона на брокера, иначе по
+        часовника на брокера. Връща (24 стойности или None, "local" | "broker", брой минути)."""
+        buckets = [[] for _ in range(24)]
+        if not self.samples:
+            return [None] * 24, "broker", 0
+        newest, n = self.samples[-1][0], 0
+        for minute, last, _top in self.samples:
+            if minute <= newest - days * 86400:
+                continue
+            if self.offset is not None:
+                hour = datetime.fromtimestamp(minute - self.offset, tz=timezone.utc).astimezone(tz).hour
+            else:
+                hour = server_dt(minute).hour
+            buckets[hour].append(last)
+            n += 1
+        return ([round(statistics.median(b), 1) if b else None for b in buckets],
+                "local" if self.offset is not None else "broker", n)
+
+
+# ---------- дневникът на поръчките ----------
+JOURNAL_FIELDS = [
+    ("time", "време"),                          # часовникът на компютъра
+    ("server_time", "време_брокер"),
+    ("login", "сметка"), ("server", "сървър"), ("symbol", "символ"),
+    ("source", "източник"),                     # ai | telegram
+    ("side", "посока"), ("volume", "лот"),
+    ("status", "статус"),                       # done | rejected | error | dry_run | skipped
+    ("reason", "причина"),                      # при skipped: rollover | spread | cost | daily_cap | lot
+    ("retcode", "код"),
+    ("signal", "сигнал"),                       # свещта (AI) или постът (Telegram)
+    ("signal_price", "цена_при_сигнала"),       # AI: затварянето на свещта; Telegram: входът в поста
+    ("bid", "bid"), ("ask", "ask"),
+    ("spread_points", "спред_точки"),
+    ("typical_spread_points", "обичаен_спред_точки"),
+    ("requested", "поискана_цена"), ("filled", "получена_цена"),
+    ("slippage_points", "приплъзване_точки"),   # + = по-лошо за нас
+    ("sl", "SL"), ("tp", "TP"),
+    ("close_to_send_s", "от_затваряне_до_поръчка_s"),
+    ("signal_to_send_ms", "от_сигнал_до_поръчка_ms"),
+    ("send_to_fill_ms", "от_поръчка_до_изпълнение_ms"),
+    ("order", "поръчка"), ("deal", "сделка"),
+    ("text", "подробности"),
+]
+_HEADER = [bg for _k, bg in JOURNAL_FIELDS]
+_KEY_BY_HEADER = {bg: k for k, bg in JOURNAL_FIELDS}
+
+
+class ExecutionJournal:
+    """Всяка поръчка и всеки пропуснат сигнал на сметката, по ред на файл (CSV, отваря се в Excel).
+    Пише се под ключалката на сметката (trading_core.account_lock), затова и двата процеса на
+    една сметка (бота и копирането от Telegram) пишат в един файл, без да се застъпват."""
+
+    MAX_PENDING = 500
+
+    def __init__(self, path, log=None):
+        self.path = path
+        self.log = log
+        self._errors = 0
+        self._pending = []   # редове, които още не са записани (файлът е бил зает, напр. отворен в Excel)
+
+    def write(self, row):
+        self._pending.append(row)
+        return self.flush()
+
+    def flush(self):
+        """Записва чакащите редове. Ако файлът е зает (Windows не дава да се пише във файл, отворен в
+        Excel), редовете остават в паметта и се записват при следващия опит."""
+        if not self._pending:
+            return True
+        try:
+            os.makedirs(os.path.dirname(self.path) or ".", exist_ok=True)
+            new = not os.path.exists(self.path)
+            with open(self.path, "a", newline="", encoding="utf-8-sig") as f:
+                w = csv.writer(f)
+                if new:
+                    w.writerow(_HEADER)
+                for row in self._pending:
+                    w.writerow([_cell(row.get(k)) for k, _bg in JOURNAL_FIELDS])
+        except OSError as e:
+            self._errors += 1
+            del self._pending[:-self.MAX_PENDING]
+            if self._errors == 1 and self.log is not None:
+                self.log.warning(f"Не мога да запиша в {self.path} ({e}). Отворен ли е в Excel? Редовете чакат "
+                                 "в паметта и ще се запишат, щом файлът се освободи. Ботът продължава нормално.")
+            return False
+        if self._errors and self.log is not None:
+            self.log.info(f"Дневникът на поръчките отново се записва ({len(self._pending)} чакащи реда записани).")
+        self._pending.clear()
+        self._errors = 0
+        return True
+
+    def read(self, since_server=None):
+        """Редовете (речници с ключовете от JOURNAL_FIELDS), по-нови от since_server (секунди на брокера)."""
+        out = []
+        try:
+            with open(self.path, newline="", encoding="utf-8-sig") as f:
+                for raw in csv.DictReader(f):
+                    row = {_KEY_BY_HEADER.get(k, k): v for k, v in raw.items() if k is not None}
+                    ts = parse_server_dt(row.get("server_time") or "")
+                    row["_ts"] = ts
+                    if since_server is not None and (ts is None or ts < since_server):
+                        continue
+                    out.append(row)
+        except OSError:
+            return []
+        return out
+
+
+def _cell(v):
+    if v is None:
+        return ""
+    if isinstance(v, float):
+        return f"{v:.10g}"
+    return str(v)
+
+
+def journal_row(*, ctx, symbol, side, volume, status, reason="", retcode=None, tick=None, point=None, digits=5,
+                requested=None, filled=None, sl=None, tp=None, t_send=None, t_done=None, order=None, deal=None,
+                text=""):
+    """Един ред за дневника от това, което send_order/execute знаят в момента."""
+    point = point or 0.01
+    bid = _f(getattr(tick, "bid", None)) if tick is not None else None
+    ask = _f(getattr(tick, "ask", None)) if tick is not None else None
+    srv = int(tick.time) if tick is not None and getattr(tick, "time", None) else None
+    is_buy = side in (1, "BUY")
+    slip = None
+    if requested and filled:
+        slip = round(((filled - requested) if is_buy else (requested - filled)) / point, 1)
+    bar_close = _f(ctx.get("bar_close"))
+    created = _f(ctx.get("created_at"))
+    r = lambda x: None if x is None else round(x, digits)  # noqa: E731
+    return {
+        "time": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
+        "server_time": server_dt(srv).strftime("%Y-%m-%d %H:%M:%S") if srv else "",
+        "login": ctx.get("login"), "server": ctx.get("server"), "symbol": symbol,
+        "source": ctx.get("source", "ai"), "side": "BUY" if is_buy else "SELL", "volume": volume,
+        "status": status, "reason": reason, "retcode": retcode,
+        "signal": ctx.get("signal", ""), "signal_price": r(_f(ctx.get("signal_price"))),
+        "bid": r(bid), "ask": r(ask),
+        "spread_points": round((ask - bid) / point, 1) if bid and ask else None,
+        "typical_spread_points": None if ctx.get("typical") is None else round(float(ctx["typical"]), 1),
+        "requested": r(requested), "filled": r(filled), "slippage_points": slip,
+        "sl": r(sl), "tp": r(tp),
+        "close_to_send_s": round(srv - bar_close, 1) if srv and bar_close else None,
+        "signal_to_send_ms": round((t_send - created) * 1000) if t_send and created else None,
+        "send_to_fill_ms": round((t_done - t_send) * 1000, 1) if t_send and t_done else None,
+        "order": order or None, "deal": deal or None, "text": text,
+    }
+
+
+# ---------- отчетът ----------
+def summarize(deals, journal_rows, *, start, end, magics, point, money_per_price, currency="", tz=None,
+              server_offset=None):
+    """Отчет за затворените позиции на бота в прозореца [start, end) по часовника на брокера.
+
+    deals: сделките от MT5 (history_deals_get), journal_rows: ExecutionJournal.read().
+    magics: {magic: "ai" | "telegram"} - кои позиции са на бота. money_per_price: колко пари
+    носи движение 1.0 в цената при 1 лот (за злато 100). Разходите са положителни числа (пари);
+    отрицателно приплъзване = по-добра цена от поисканата.
+
+    Спредът и приплъзването вече са вътре в печалбата от MT5; "без разходите" е приблизително
+    колко би показал бектест, който купува и продава на средната цена без забавяне."""
+    point = point or 0.01
+    mpp = money_per_price or 0.0
+    by_pos = {}
+    for d in deals or ():
+        by_pos.setdefault(d.position_id, []).append(d)
+    done_by_order, done_by_deal = {}, {}
+    for row in journal_rows or ():
+        if row.get("status") != "done":
+            continue
+        if _i(row.get("order")):
+            done_by_order[_i(row.get("order"))] = row
+        if _i(row.get("deal")):
+            done_by_deal[_i(row.get("deal"))] = row
+
+    trades, open_count = [], 0
+    for pid, ds in by_pos.items():
+        opens = [d for d in ds if d.entry == 0]
+        if not opens or not any(d.magic in magics for d in opens):
+            continue
+        first = min(opens, key=lambda d: d.time_msc or d.time * 1000)
+        closes = [d for d in ds if d.entry in (1, 3)]
+        vol_in = sum(d.volume for d in opens)
+        vol_out = sum(d.volume for d in closes)
+        if not closes or vol_out < vol_in - 1e-9:
+            open_count += 1
+            continue
+        last = max(closes, key=lambda d: d.time_msc or d.time * 1000)
+        if not (start <= last.time < end):
+            continue
+        is_buy = first.type == 0
+        row = done_by_order.get(pid) or done_by_deal.get(first.ticket)
+        spread_cost = slip_cost = None
+        if row is not None and mpp:
+            sp = _f(row.get("spread_points"))
+            spread_cost = sp * point * mpp * vol_in if sp is not None else None
+            s_in = _f(row.get("slippage_points"))
+            slip_cost = (s_in or 0.0) * point * mpp * vol_in
+            entry = _f(row.get("requested")) or first.price
+            sl_dist = abs(entry - _f(row.get("sl"))) if _f(row.get("sl")) else 0.0
+            for c in closes:  # изход по SL/TP: цената на нивото срещу цената, на която затвори
+                level = exit_level(c, row, sl_dist)
+                if level is not None:
+                    worse = (level - c.price) if is_buy else (c.price - level)
+                    slip_cost += worse * mpp * c.volume
+        commission = -sum(d.commission + getattr(d, "fee", 0.0) for d in ds)
+        swap = -sum(d.swap for d in ds)
+        profit = sum(d.profit for d in ds)
+        net = profit - commission - swap
+        before = profit + (spread_cost or 0.0) + (slip_cost or 0.0)
+        source = magics.get(first.magic, "ai")
+        trades.append({
+            "position": pid, "source": source, "side": "BUY" if is_buy else "SELL", "volume": round(vol_in, 2),
+            "open_server": first.time, "close_server": last.time, "open_price": first.price, "close_price": last.price,
+            "exit": EXIT_NAMES.get(last.reason, "друго"), "profit": round(profit, 2), "net": round(net, 2),
+            "before": round(before, 2), "spread": None if spread_cost is None else round(spread_cost, 2),
+            "slippage": None if slip_cost is None else round(slip_cost, 2), "commission": round(commission, 2),
+            "swap": round(swap, 2), "journal": row is not None,
+            "spread_points": _f(row.get("spread_points")) if row else None,
+            "slippage_points": _f(row.get("slippage_points")) if row else None,
+            "close_to_send_s": _f(row.get("close_to_send_s")) if row else None,
+            "send_to_fill_ms": _f(row.get("send_to_fill_ms")) if row else None,
+        })
+    trades.sort(key=lambda t: t["close_server"])
+
+    def totals(items):
+        costs = {k: round(sum(t[k] or 0.0 for t in items), 2) for k in COST_KINDS}
+        positive = {k: v for k, v in costs.items() if v > 0.005}
+        return {"trades": len(items), "wins": sum(1 for t in items if t["net"] > 0),
+                "net": round(sum(t["net"] for t in items), 2), "before": round(sum(t["before"] for t in items), 2),
+                "costs": costs, "total_costs": round(sum(costs.values()), 2),
+                "biggest": max(positive, key=positive.get) if positive else None,
+                "volume": round(sum(t["volume"] for t in items), 2)}
+
+    summary = totals(trades)
+    summary["by_source"] = {src: totals([t for t in trades if t["source"] == src])
+                            for src in sorted({t["source"] for t in trades})}
+    summary["unmatched"] = sum(1 for t in trades if not t["journal"])
+    summary["open"] = open_count
+    summary["currency"] = currency
+
+    rows = [r for r in (journal_rows or ()) if r.get("_ts") is not None and start <= r["_ts"] < end]
+    skips = {k: 0 for k in SKIP_REASONS}
+    for r in rows:
+        if r.get("status") == "skipped" and r.get("reason") in skips:
+            skips[r["reason"]] += 1
+    problems = [r for r in rows if r.get("status") in ("rejected", "error")]
+    done = [r for r in rows if r.get("status") == "done"]
+    summary["skips"] = skips
+    summary["orders"] = {"done": len(done), "rejected": len(problems),
+                         "dry_run": sum(1 for r in rows if r.get("status") == "dry_run"),
+                         "last_problem": (problems[-1].get("text") or "")[:160] if problems else ""}
+    summary["timing"] = {
+        "slippage_points": _round(_median(_f(r.get("slippage_points")) for r in done), 1),
+        "close_to_send_s": _round(_median(_nonneg(_f(r.get("close_to_send_s")) for r in done)), 1),
+        "signal_to_send_ms": _round(_median(_nonneg(_f(r.get("signal_to_send_ms")) for r in done)), 0),
+        "send_to_fill_ms": _round(_median(_nonneg(_f(r.get("send_to_fill_ms")) for r in done)), 1),
+    }
+    to_local = (lambda ts: ts - server_offset) if server_offset is not None else None
+    summary["last"] = [{
+        "t": to_local(t["close_server"]) if to_local else None, "t_server": t["close_server"],
+        "source": t["source"], "side": t["side"], "volume": t["volume"], "exit": t["exit"], "net": t["net"],
+        "spread": t["spread"], "slippage": t["slippage"], "commission": t["commission"], "swap": t["swap"],
+    } for t in trades[-5:]][::-1]
+    summary["trades_list"] = trades
+    return summary
+
+
+_LEVEL_RE = re.compile(r"\[(sl|tp)\s+([0-9]+(?:\.[0-9]+)?)\]", re.I)
+
+
+def exit_level(deal, row, sl_dist):
+    """Нивото, на което е трябвало да затвори изход по SL/TP. Първо от коментара на сделката
+    ("[sl 3627.00]" - пише го сървърът на брокера). Иначе от дневника (SL/TP при отварянето), но
+    само ако разликата е под половината от разстоянието до SL: по-голяма значи, че SL/TP е
+    местен на ръка (напр. на нулата) и старото ниво не важи. None = не се знае."""
+    if deal.reason not in (4, 5):
+        return None
+    kind = "sl" if deal.reason == 4 else "tp"
+    m = _LEVEL_RE.search(getattr(deal, "comment", "") or "")
+    if m and m.group(1).lower() == kind:
+        return float(m.group(2))
+    level = _f(row.get(kind))
+    if not level or (sl_dist and abs(deal.price - level) > 0.5 * sl_dist):
+        return None
+    return level
+
+
+def _nonneg(values):
+    return (v for v in values if v is not None and v >= 0)
+
+
+def _round(v, nd):
+    return None if v is None else round(v, nd)
+
+
+def learned_commission_per_lot(summary):
+    """Комисиона на лот (отваряне + затваряне) от сделките в отчета, или None, ако няма сделки."""
+    vol = sum(t["volume"] for t in summary.get("trades_list", ()))
+    if vol <= 0:
+        return None
+    return sum(t["commission"] for t in summary["trades_list"]) / vol
+
+
+def week_bounds(server_now):
+    """(начало на тази седмица, начало на миналата) по часовника на брокера, понеделник 00:00."""
+    d = server_dt(server_now).date()
+    monday = datetime.combine(d - timedelta(days=d.weekday()), dt_time(0, 0), tzinfo=timezone.utc)
+    this_week = int(monday.timestamp())
+    return this_week, this_week - 7 * 86400
+
+
+def week_label(server_ts):
+    y, w, _ = server_dt(server_ts).isocalendar()
+    return f"{y}-W{w:02d}"
+
+
+TRADE_CSV = [("open_server", "отворена_брокер"), ("close_server", "затворена_брокер"), ("source", "източник"),
+             ("side", "посока"), ("volume", "лот"), ("open_price", "вход"), ("close_price", "изход"),
+             ("exit", "изход_по"), ("profit", "печалба_mt5"), ("spread", "спред"), ("slippage", "приплъзване"),
+             ("commission", "комисиона"), ("swap", "суап"), ("net", "резултат"), ("before", "без_разходите"),
+             ("spread_points", "спред_точки"), ("slippage_points", "приплъзване_точки_вход"),
+             ("close_to_send_s", "от_затваряне_до_поръчка_s"), ("send_to_fill_ms", "от_поръчка_до_изпълнение_ms"),
+             ("position", "позиция")]
+
+
+def write_week_archive(folder, account_key, label, summary):
+    """logs/reports/costs_<сметка>_<седмица>.csv (по сделки, за Excel) и .json (целият отчет)."""
+    os.makedirs(folder, exist_ok=True)
+    base = os.path.join(folder, f"costs_{account_key}_{label}")
+    with open(base + ".csv", "w", newline="", encoding="utf-8-sig") as f:
+        w = csv.writer(f)
+        w.writerow([bg for _k, bg in TRADE_CSV])
+        for t in summary.get("trades_list", ()):
+            w.writerow([server_dt(t[k]).strftime("%Y-%m-%d %H:%M:%S") if k in ("open_server", "close_server")
+                        else _cell(t.get(k)) for k, _bg in TRADE_CSV])
+    with open(base + ".json", "w", encoding="utf-8") as f:
+        json.dump(summary, f, ensure_ascii=False, indent=1, default=str)
+    return base
