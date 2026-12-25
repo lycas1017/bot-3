@@ -121,7 +121,8 @@ class Decisions(Base):
         calls = []
         self.assertFalse(ma.restart_with_algo(TERMINAL, close_fn=lambda p: calls.append(p) or False))
         self.assertIn("Enabled=0", self.read_ini())  # не се затвори: настройката не се пипа
-        self.assertTrue(ma.restart_with_algo(TERMINAL, close_fn=lambda p: True))
+        # pids_fn: без нея се гледат истинските процеси и тестът се проваля, когато MT5 е отворен (25.12)
+        self.assertTrue(ma.restart_with_algo(TERMINAL, close_fn=lambda p: True, pids_fn=lambda p: []))
         self.assertIn("Enabled=1", self.read_ini())
         self.assertEqual(calls, [TERMINAL])
 
@@ -191,7 +192,10 @@ class Installer(Base):
         names = ("START_CMD", "STOP_CMD", "PHONE_CMD", "CITY_CMD", "REFRESH_CMD", "REFRESH_TASK_XML")
         self.patches += [mock.patch.object(install_bot, n, os.path.join(self.tmp, os.path.basename(getattr(install_bot, n))))
                          for n in names]
-        for p in self.patches[-len(names):]:
+        # 25.12: refresh_bot() записва дневния рестарт в Task Scheduler. Без тази подмяна тестът пренасочваше
+        # истинската задача в Windows към папката, от която са пуснати тестовете.
+        self.patches.append(mock.patch.object(install_bot, "_schtasks", return_value=(0, "")))
+        for p in self.patches[-len(names) - 1:]:
             p.start()
 
     def test_refresh_time(self):
