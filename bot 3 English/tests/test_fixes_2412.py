@@ -129,7 +129,7 @@ class OneDecision(Sandbox):
         h, board, _s = self.decide(candles(last_drop=25), BOLLINGER_CONFIRMATION_STRATEGIES=("fibonacci",),
                                    BOLLINGER_MIN_CONFIRMERS=1)
         self.assertEqual([op for op, _kw in h.sent], ["rates"])
-        self.assertIn("потвърждения", board.record_signal.call_args.kwargs["reason"])
+        self.assertIn("confirmations", board.record_signal.call_args.kwargs["reason"])
 
     def test_single_account_bot_takes_the_same_decision(self):
         df = candles(last_drop=25)
@@ -338,7 +338,7 @@ class BrakeWithoutCity(Sandbox):
         send = self.use(mock.patch.object(trading_core, "send_order", return_value={"status": "done", "text": ""}))
         post, sig = {"id": 1, "time": c.now()}, {"entry": 3589.8}
         self.write_brake(peak=120000.0)
-        self.assertIn("под върха", c.execute(post, sig)["text"])
+        self.assertIn("below its peak", c.execute(post, sig)["text"])
         send.assert_not_called()
         self.write_brake(peak=100000.0)
         self.assertEqual(c.execute(post, sig)["status"], "done")
@@ -427,7 +427,7 @@ class City(Sandbox):
         day = datetime(2026, 12, 8, 12)
 
         def trade(robot, pnl, sim=True):
-            return {"robot": robot, "market": "XAUUSD", "mode": "симулация" if sim else "MT5 демо", "side": "BUY",
+            return {"robot": robot, "market": "XAUUSD", "mode": "simulation" if sim else "MT5 demo", "side": "BUY",
                     "opened": day, "closed": day + timedelta(minutes=9), "pnl": pnl, "sim": sim, "why": ""}
         trades = [trade("GOLD ORB", 90.0), trade("GOLD 369", -40.0), trade("GOLD 369", -35.0), trade("EURUSD ORB", 20.0),
                   trade("USDJPY ORB", 5.0), trade("SILVER ORB", -300.0), trade("USDCHF ORB", -200.0)]

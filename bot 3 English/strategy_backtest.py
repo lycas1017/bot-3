@@ -110,11 +110,12 @@ def load_market(symbol, folder=DATA_DIR, specs=None, timeframe="m1", min_spread_
     """logs/fx/<symbol>_<m1|h1>.csv -> Market. The time in the file is the broker's clock and is converted to UTC."""
     path = os.path.join(folder, f"{symbol}_{timeframe}.csv")
     if not os.path.exists(path):
-        raise SystemExit(f"Няма {path}. Свали цените с: python export_fx.py --keep")
+        raise SystemExit(f"There is no {path}. Download the prices with: python export_fx.py --keep")
     df = pd.read_csv(path).drop_duplicates("time").sort_values("time")
     spec = (read_specs(folder) if specs is None else specs).get(symbol)
     if spec is None:
-        raise SystemExit(f"В export_fx.txt няма условията на {symbol}. Свали цените наново: python export_fx.py --keep")
+        raise SystemExit(f"export_fx.txt does not have the conditions of {symbol}. Download the prices again: python "
+                         "export_fx.py --keep")
     broker = df["time"].to_numpy(np.int64)
     offsets = {}
     t = np.empty(len(broker), np.int64)
@@ -413,12 +414,12 @@ class _Guards:
         if r.weekend:
             minutes, at = _friday_minutes(ts), _hhmm(config.WEEKEND_NO_NEW_FROM)
             if minutes is not None and at is not None and minutes >= at:
-                return "уикенд"
+                return "weekend"
         if any(a <= ts <= b for a, b in self.news):
-            return "новина"
+            return "news"
         typical = self.typical[i - 1] if i else math.nan
         if r.max_spread_multiple > 0 and typical > 0 and self.market.spread[i] > r.max_spread_multiple * typical:
-            return "широк спред"
+            return "wide spread"
         return ""
 
 
@@ -432,52 +433,52 @@ def simulate(market, entries, rules=AI_RULES, max_delay=config.MAX_SIGNAL_DELAY_
     for e in sorted(entries, key=lambda x: x.time):
         i = int(np.searchsorted(market.t, e.time)) + rules.delay_bars
         if i >= len(market) or market.t[i] - e.time > max(max_delay, (rules.delay_bars + 1) * market.step):
-            out.skipped["закъснял сигнал"] += 1
+            out.skipped["late signal"] += 1
             continue
         ts = int(market.t[i])
         utc_day = ts // 86400
         day_start.setdefault(utc_day, out.balance)
         if ts <= busy_until:
-            out.skipped["отворена позиция"] += 1
+            out.skipped["open position"] += 1
             continue
         if ts - last_open < rules.min_gap_seconds or ts - busy_until < rules.cooldown_seconds:
-            out.skipped["скоро след друга сделка"] += 1
+            out.skipped["soon after another trade"] += 1
             continue
         if e.flat_at is not None and ts >= e.flat_at:
-            out.skipped["денят свършва"] += 1
+            out.skipped["the day is ending"] += 1
             continue
         why = guards.blocked(i)
         if why:
             out.skipped[why] += 1
             continue
         if trades_on[_broker_day(ts)] >= rules.max_trades_per_day > 0:
-            out.skipped["лимит сделки за деня"] += 1
+            out.skipped["limit of trades for the day"] += 1
             continue
         change = (out.balance - day_start[utc_day]) / day_start[utc_day] * 100
         if change <= -rules.daily_loss_percent:
-            out.skipped["дневен лимит загуба"] += 1
+            out.skipped["daily loss limit"] += 1
             continue
         if change >= rules.daily_goal_percent > 0:
-            out.skipped["дневната цел е стигната"] += 1
+            out.skipped["the daily goal is reached"] += 1
             continue
         spread = float(market.spread[i])
         quote = float(market.o[i]) + (spread if e.side > 0 else 0.0)
         if e.max_deviation is not None and abs(quote - e.anchor) > e.max_deviation:
-            out.skipped["цената се е отдалечила"] += 1
+            out.skipped["the price has moved away"] += 1
             continue
         price = quote + e.side * slip
         stop = e.stop if e.stop is not None else price - e.side * e.risk
         target = e.target if e.target is not None else price + e.side * e.reward
         risk, reward = (price - stop) * e.side, (target - price) * e.side
         if risk <= 0 or reward <= 0 or risk < rules.min_stop_spreads * spread:
-            out.skipped["стопът е твърде близо"] += 1
+            out.skipped["the stop is too close"] += 1
             continue
         if rules.max_cost_share > 0 and (spread + rules.commission / market.money) / reward > rules.max_cost_share:
-            out.skipped["разходът е голям спрямо целта"] += 1
+            out.skipped["the cost is large against the target"] += 1
             continue
         lot = _lot(market, rules, out.balance, price, risk, reward)
         if lot <= 0:
-            out.skipped["лот под минималния"] += 1
+            out.skipped["lot below the minimum"] += 1
             continue
         limits = [x for x in (e.flat_at, weekend_close_ts(ts) if rules.weekend else None) if x is not None]
         j, exit_price, how = walk(market, i, e.side, stop, target, min(limits) if limits else None)
@@ -570,10 +571,10 @@ def halves(trades) -> list:
 def verdict(s, p) -> str:
     """The verdict is strict: there is an edge only if the lower end of the interval is above zero too."""
     if s["trades"] < 30:
-        return "твърде малко сделки за извод"
+        return "too few trades for a conclusion"
     if s["ci95"][0] > 0 and p < 0.05:
-        return "има предимство в този период"
-    return "губи" if s["ci95"][1] < 0 else "няма доказано предимство"
+        return "has an edge in this period"
+    return "loses" if s["ci95"][1] < 0 else "no proven edge"
 
 
 # ---------- running ----------
@@ -612,8 +613,8 @@ def run(only=None, folder=DATA_DIR, slippage=0.0, commission=0.0, delay=0, bench
         gold = load("XAUUSD")
         share = clock_check(gold)
         if share < 0.9:
-            raise SystemExit("Часовникът на цените не излиза (златото отваря в 18:00 в Ню Йорк само в "
-                             f"{share:.0%} от дните).")
+            raise SystemExit("The clock of the prices is not right (gold opens at 18:00 in New York on only "
+                             f"{share:.0%} of the days).")
     report = {}
 
     def add(name, market, entries, rules):
@@ -624,7 +625,7 @@ def run(only=None, folder=DATA_DIR, slippage=0.0, commission=0.0, delay=0, bench
             s["by_year"] = by_year(res.trades)
         rounds = benchmark if len(res.trades) < 1000 else benchmark // 3
         s["p_random"] = round(random_benchmark(market, res.trades, rules, rounds), 3) if res.trades and rounds else None
-        s["verdict"] = verdict(s, s["p_random"] if s["p_random"] is not None else 1.0) if res.trades else "без сделки"
+        s["verdict"] = verdict(s, s["p_random"] if s["p_random"] is not None else 1.0) if res.trades else "no trades"
         report[name] = {"symbol": market.symbol, "summary": s, "trades": [asdict(t) for t in res.trades]}
         log(table_row(name, market.symbol, s))
 
@@ -652,20 +653,25 @@ def run(only=None, folder=DATA_DIR, slippage=0.0, commission=0.0, delay=0, bench
         s.update(signals=sum(i["summary"]["signals"] for n, i in report.items() if n.startswith("369 ")), skipped={},
                  halves=halves(pooled), p_random=None)
         s["verdict"] = verdict(s, 0.0)
-        report["369 общо"] = {"symbol": "трите", "summary": s, "trades": []}
-        log(table_row("369 общо", "трите", s))
+        report["369 total"] = {"symbol": "all 3", "summary": s, "trades": []}
+        log(table_row("369 total", "all 3", s))
     period = [datetime.fromtimestamp(int(x), tz=timezone.utc).strftime("%Y-%m-%d") for x in (gold.t[0], gold.t[-1])]
     return {"period": period, "history": history, "stress": {**stress, "free": free}, "strategies": report}
 
 
-TABLE_HEAD = (f"{'стратегия':<20}{'пазар':<8}{'сигнали':>8}{'сделки':>8}{'печел.':>8}{'ср. R':>8}{'общо R':>8}"
-              f"{'PF':>6}{'спад R':>8}  {'95% интервал':<17}{'случайно':>9}  извод")
+TABLE_HEAD = (f"{'strategy':<20}{'market':<8}{'signals':>8}{'trades':>8}{'won':>8}{'avg. R':>8}{'total R':>8}"
+              f"{'PF':>6}{'drop R':>8}  {'95% interval':<17}{'random':>9}  conclusion")
 
 
-SENSITIVITY = (("както е", {}), ("2 -> 1 свещ за обръщането", {"pivot_bars": 1}), ("2 -> 4 свещи за обръщането", {"pivot_bars": 4}),
-               ("по-слабо връщане", {"displacement_atr": 0.5}), ("по-силно връщане", {"displacement_atr": 2.0}),
-               ("стоп точно на дъното", {"stop_buffer_atr": 0.0}), ("стоп с 0.5 ATR резерва", {"stop_buffer_atr": 0.5}),
-               ("цел поне 2 пъти стопа", {"min_reward_risk": 2.0}), ("цел поне 3 пъти стопа", {"min_reward_risk": 3.0}))
+SENSITIVITY = (("as it is", {}),
+               ("2 -> 1 bar for the reversal", {"pivot_bars": 1}),
+               ("2 -> 4 bars for the reversal", {"pivot_bars": 4}),
+               ("a weaker return", {"displacement_atr": 0.5}),
+               ("a stronger return", {"displacement_atr": 2.0}),
+               ("stop exactly at the low", {"stop_buffer_atr": 0.0}),
+               ("stop + 0.5 ATR room", {"stop_buffer_atr": 0.5}),
+               ("target min 2x the stop", {"min_reward_risk": 2.0}),
+               ("target min 3x the stop", {"min_reward_risk": 3.0}))
 
 
 def sensitivity(folder=DATA_DIR, slippage=0.0, commission=0.0, delay=0, log=print):
@@ -685,15 +691,15 @@ def sensitivity(folder=DATA_DIR, slippage=0.0, commission=0.0, delay=0, log=prin
             trades += simulate(markets[symbol], entries, rules).trades
         s = summary(sorted(trades, key=lambda t: t.opened))
         s.update(signals=signals, skipped={}, p_random=None, halves=halves(sorted(trades, key=lambda t: t.opened)))
-        s["verdict"] = verdict(s, 0.0) if trades else "без сделки"
+        s["verdict"] = verdict(s, 0.0) if trades else "no trades"
         out[name] = s
-        log(table_row(name[:19], "трите", s))
+        log(table_row(name[:19], "all 3", s))
     return out
 
 
 def table_row(name, symbol, s) -> str:
     if not s["trades"]:
-        return f"{name:<20}{symbol:<8}{s['signals']:>8}{0:>8}{'':>54}  без сделки {dict(s['skipped'])}"
+        return f"{name:<20}{symbol:<8}{s['signals']:>8}{0:>8}{'':>54}  no trades {dict(s['skipped'])}"
     ci = f"{s['ci95'][0]:+.2f} .. {s['ci95'][1]:+.2f}" if s["ci95"] else "-"
     return (f"{name:<20}{symbol:<8}{s['signals']:>8}{s['trades']:>8}{s['win_percent']:>7.0f}%{s['avg_r']:>+8.2f}"
             f"{s['total_r']:>+8.1f}{s['profit_factor'] or 0:>6.2f}{s['max_drawdown_r']:>8.1f}  {ci:<17}"
@@ -708,8 +714,8 @@ def save(report, folder=None):
         json.dump(report, f, ensure_ascii=False, indent=1)
     with open(path + ".csv", "w", newline="", encoding="utf-8-sig") as f:
         w = csv.writer(f, delimiter=";")
-        w.writerow(["стратегия", "пазар", "посока", "отворена (UTC)", "затворена (UTC)", "вход", "изход", "стоп", "цел",
-                    "лот", "печалба", "R", "изход по"])
+        w.writerow(["strategy", "market", "direction", "opened (UTC)", "closed (UTC)", "entry", "exit", "stop",
+                    "target", "lot", "profit", "R", "exit by"])
         for name, item in report["strategies"].items():
             for t in item["trades"]:
                 when = [datetime.fromtimestamp(t[k], tz=timezone.utc).strftime("%Y-%m-%d %H:%M") for k in ("opened", "closed")]
@@ -720,28 +726,32 @@ def save(report, folder=None):
 
 
 def main(argv=None):
-    ap = argparse.ArgumentParser(description="Бектест на стратегиите върху 1-минутни цени (без MT5 и без поръчки)")
-    ap.add_argument("--only", nargs="*", help="само тези: bollinger, bollinger+ml, fibonacci, structure_breakout, ml, 369")
-    ap.add_argument("--data", default=DATA_DIR, help="папката с <символ>_m1.csv и export_fx.txt")
-    ap.add_argument("--slippage", type=float, default=0.0, help="приплъзване в точки при всяко пазарно изпълнение")
-    ap.add_argument("--commission", type=float, default=0.0, help="комисиона на лот за вход и изход")
-    ap.add_argument("--delay", type=int, default=0, help="с толкова минути по-късен вход")
-    ap.add_argument("--free", action="store_true", help="без спред и суап: колко струва самият сигнал")
-    ap.add_argument("--history", action="store_true", help="AI ботът върху XAUUSD_h1.csv (часови свещи от 2009 г.)")
-    ap.add_argument("--jobs", type=int, default=max(1, (os.cpu_count() or 2) - 1), help="процеси за --history")
-    ap.add_argument("--sensitivity", action="store_true", help="и 369 с други параметри (дали изводът зависи от тях)")
-    ap.add_argument("--no-benchmark", action="store_true", help="без сравнението със случайни входове (по-бързо)")
+    ap = argparse.ArgumentParser(description="Backtest of the strategies on 1-minute prices (without MT5 and "
+                                             "without orders)")
+    ap.add_argument("--only", nargs="*", help="only these: bollinger, bollinger+ml, fibonacci, "
+                                              "structure_breakout, ml, 369")
+    ap.add_argument("--data", default=DATA_DIR, help="the folder with <symbol>_m1.csv and export_fx.txt")
+    ap.add_argument("--slippage", type=float, default=0.0, help="slippage in points for every market fill")
+    ap.add_argument("--commission", type=float, default=0.0, help="commission per lot for entry and exit")
+    ap.add_argument("--delay", type=int, default=0, help="with an entry this many minutes later")
+    ap.add_argument("--free", action="store_true", help="without spread and swap: what the signal itself is worth")
+    ap.add_argument("--history", action="store_true", help="the AI bot on XAUUSD_h1.csv (hourly bars since 2009)")
+    ap.add_argument("--jobs", type=int, default=max(1, (os.cpu_count() or 2) - 1), help="processes for --history")
+    ap.add_argument("--sensitivity", action="store_true", help="also 369 with other parameters (does the conclusion "
+                                                               "depend on them)")
+    ap.add_argument("--no-benchmark", action="store_true", help="without the comparison with random entries (faster)")
     a = ap.parse_args(argv)
     report = run(a.only, a.data, a.slippage, a.commission, a.delay, 0 if a.no_benchmark else 300, a.history,
                  a.jobs if a.history else 1, a.free)
     for name, item in report["strategies"].items():
         if item["summary"].get("by_year"):
             print(f"{name}: " + "  ".join(f"{y} {r:+.2f}R/{n}" for y, (n, r) in item["summary"]["by_year"].items()))
-    print(f"\nПериод: {report['period'][0]} до {report['period'][1]}. R = печалбата в единици риск (-1 = ударен стоп).")
+    print(f"\nPeriod: {report['period'][0]} to {report['period'][1]}. R = the profit in units of risk (-1 = the stop "
+          "was hit).")
     if a.sensitivity:
-        print("\n369 с други параметри (трите пазара заедно):")
+        print("\n369 with other parameters (the three markets together):")
         report["sensitivity_369"] = sensitivity(a.data, a.slippage, a.commission, a.delay)
-    print("Записано:", save(report) + ".json / .csv")
+    print("Written:", save(report) + ".json / .csv")
 
 
 if __name__ == "__main__":

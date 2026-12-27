@@ -28,6 +28,7 @@ import config  # noqa: E402
 import execution_costs as ec  # noqa: E402
 import phone_app  # noqa: E402
 import trading_core  # noqa: E402
+from menu_text import T, say  # noqa: E402
 
 try:
     from playwright.sync_api import sync_playwright
@@ -74,12 +75,12 @@ def build_costs(tmp):
         assert res["status"] == "done", res
         mt5.close_position(mt5.POSITIONS[-1].ticket, exit_price, reason=reason, time_s=t_open + 5400, swap=-1.2,
                            comment=comment)
-    for reason, text in (("rollover", "около rollover"), ("spread", "широк спред"), ("rollover", "около rollover")):
+    for reason, text in (("rollover", "around rollover"), ("spread", "wide spread"), ("rollover", "around rollover")):
         s.journal.write(ec.journal_row(ctx={"source": "ai"}, symbol="XAUUSD", side=1, volume=0, status="skipped",
                                        reason=reason, tick=mt5.symbol_info_tick("XAUUSD"), point=0.01, text=text))
     s.journal.write(ec.journal_row(ctx={"source": "ai"}, symbol="XAUUSD", side=1, volume=0.3, status="rejected",
                                    retcode=10027, tick=mt5.symbol_info_tick("XAUUSD"), point=0.01,
-                                   text="поръчката се провали (10027): AutoTrading disabled by client"))
+                                   text="the order failed (10027): AutoTrading disabled by client"))
     mt5.set_tick(3600.0, 3600.30, srv_now)
     s.refresh_costs(force=True)
     return s.costs
@@ -149,7 +150,7 @@ class PhoneCosts(unittest.TestCase):
         return page, errors
 
     def costs_card(self, page):
-        return page.locator("section.card", has_text="Разходи за").first
+        return page.locator("section.card", has_text=T("Costs for")).first
 
     def test_full_report_light_and_dark(self):
         self.write_status(self.costs)
@@ -157,11 +158,14 @@ class PhoneCosts(unittest.TestCase):
             page, errors = self.open(scheme, f"costs_{scheme}")
             self.assertEqual(errors, [])
             text = self.costs_card(page).inner_text()
-            for want in ("Разходи за 7 дни", "Сделки", "4 (", "Без разходите", "Спред", "Приплъзване",
-                         "Комисиона", "Суап", "Най-голям теч", "Брокерът отказа 1 поръчка", "10027",
-                         "Пропуснати сигнали: 2 около полунощ (rollover) · 1 при широк спред", "Спред по часове",
-                         "По часовника на компютъра; оранжево = около rollover", "Обичаен спред: 30 т.",
-                         "Проверки преди сделка: без нови сделки", "Последни сделки", "TP", "SL", "ръчно"):
+            no_new_trades = say("no new trades 23:45-01:15 (rollover)").split(" 23:45")[0]
+            for want in (f"{T('Costs for')} 7 {T('days')}", T("Trades"), "4 (", T("Without the costs (approx.)"),
+                         T("Spread"), T("Slippage"), T("Commission"), T("Swap"), T("Biggest leak:"),
+                         f"{T('The broker refused')} 1 {T('order')}", "10027",
+                         f"{T('Skipped signals:')} 2 {T('around midnight (rollover)')} · 1 {T('with a wide spread')}",
+                         T("Spread by hour"), T("By the computer's clock") + "; " + T("orange = around rollover"),
+                         f"{T('Usual spread:')} 30 {T('pts.')}", f"{T('Checks before a trade:')} {no_new_trades}",
+                         T("Last trades"), "TP", "SL", say("by hand")):
                 self.assertIn(want, text, f"{scheme}: {want}")
             bars = page.locator(".spark span")
             self.assertEqual(bars.count(), 24)
@@ -184,22 +188,22 @@ class PhoneCosts(unittest.TestCase):
         page, errors = self.open("light", "costs_cold")
         self.assertEqual(errors, [])
         text = self.costs_card(page).inner_text()
-        self.assertIn("Още няма затворени сделки", text)
-        self.assertIn("още се учи (около час)", text)
-        self.assertNotIn("Най-голям теч", text)
+        self.assertIn(T("No closed trades yet for"), text)
+        self.assertIn(T("still learning it (about an hour)"), text)
+        self.assertNotIn(T("Biggest leak:"), text)
         page.close()
 
     def test_old_snapshot_without_costs_and_two_accounts(self):
         self.write_status(None)
         page, errors = self.open("light", "costs_none")
         self.assertEqual(errors, [])
-        self.assertEqual(page.locator("section.card", has_text="Разходи за").count(), 0)
+        self.assertEqual(page.locator("section.card", has_text=T("Costs for")).count(), 0)
         page.close()
         self.write_status(self.costs, accounts=2)
         page, errors = self.open("dark", "costs_two_accounts")
         self.assertEqual(errors, [])
-        self.assertEqual(page.locator("section.card", has_text="Разходи за").count(), 2)
-        self.assertIn("account2", page.locator("section.card", has_text="Разходи за").nth(1).inner_text())
+        self.assertEqual(page.locator("section.card", has_text=T("Costs for")).count(), 2)
+        self.assertIn("account2", page.locator("section.card", has_text=T("Costs for")).nth(1).inner_text())
         page.close()
 
 
@@ -253,18 +257,18 @@ class RefreshPanel(unittest.TestCase):
     def test_old_server_stops_and_new_one_is_launched(self):
         launched, out, _ = self.run_refresh([True, True, False], [True, True])
         self.assertEqual(launched, [1])
-        self.assertIn("пуснат отново", out)
+        self.assertIn("up again", out)
 
     def test_start_bot_cmd_already_started_a_fresh_server(self):
         launched, out, _ = self.run_refresh([True, True], [True, False])
         self.assertEqual(launched, [])
-        self.assertIn("вече работи с новия код", out)
-        self.assertNotIn("не спря навреме", out)
+        self.assertIn("now works with the new code", out)
+        self.assertNotIn("did not stop in time", out)
 
     def test_server_does_not_stop(self):
         launched, out, _ = self.run_refresh([True] * 100, [True] * 100)
         self.assertEqual(launched, [])
-        self.assertIn("не спря навреме", out)
+        self.assertIn("did not stop in time", out)
 
     def test_fresh_server_is_left_alone(self):
         import sync_bot

@@ -83,8 +83,9 @@ def main():
         prefix = f"selftest_{info.login}_"
         files = sorted(glob.glob(os.path.join(folder, prefix + "*.csv")), key=os.path.getmtime)
         if not files:
-            say(f"Няма самопроверка от EA-то за сметка {info.login} в {folder}.")
-            say("Сложи AI_Forest_EA на XAUUSD H1 графика в този терминал (Navigator -> Expert Advisors) и пусни пак.")
+            say(f"No self-test from the EA for account {info.login} in {folder}.")
+            say("Put AI_Forest_EA on a XAUUSD H1 chart in this terminal (Navigator -> Expert Advisors) and run "
+                "it again.")
             return 1
         path = files[-1]
         written = os.path.getmtime(path)
@@ -98,21 +99,21 @@ def main():
     finally:
         disconnect()
 
-    say(f"Файл: {path}")
-    say(f"Записан от EA-то: {stamp(written)}" + ("" if built is None else f" | EA-то е компилирано: {stamp(built)}"))
+    say(f"File: {path}")
+    say(f"Written by the EA: {stamp(written)}" + ("" if built is None else f" | the EA was compiled: {stamp(built)}"))
     stale = built is not None and written < built
-    say(f"Сравнени свещи: {stats['checked']} от {len(ea)} (без история: {stats['missing']})")
-    say(f"Най-голяма разлика: индикатори {stats['feat']:.1e} (относителна), вероятности {stats['prob']:.1e}")
-    say(f"Различна валидност: {stats['validity']} | различна посока (BUY/SELL/HOLD): {stats['side']}")
+    say(f"Compared bars: {stats['checked']} of {len(ea)} (without history: {stats['missing']})")
+    say(f"Largest difference: indicators {stats['feat']:.1e} (relative), probabilities {stats['prob']:.1e}")
+    say(f"Different validity: {stats['validity']} | different direction (BUY/SELL/HOLD): {stats['side']}")
     ok = stats["checked"] > 0 and stats["validity"] == 0 and stats["side"] == 0 \
         and stats["feat"] <= TOLERANCE and stats["prob"] <= TOLERANCE
     if not ok:
-        say("РЕЗУЛТАТ: има РАЗЛИКИ - не ползвай EA-то на живо, докато не се изясни (изпрати ми този отчет).")
+        say("RESULT: there are DIFFERENCES - do not use the EA live until it is clear why (send me this report).")
     elif stale:
-        say("РЕЗУЛТАТ: файлът е от СТАРАТА версия на EA-то (записан е преди последната компилация). "
-            "Изчакай EA-то да се презареди на графика или го сложи наново, после пусни пак.")
+        say("RESULT: the file is from the OLD version of the EA (it was written before the last compilation). "
+            "Wait for the EA to reload on the chart or put it there again, then run this again.")
     else:
-        say("РЕЗУЛТАТ: EA-то и Python ботът СЪВПАДАТ.")
+        say("RESULT: the EA and the Python bot MATCH.")
     with open(REPORT, "w", encoding="utf-8") as f:
         f.write("\n".join(lines) + "\n")
     return 2 if not ok else (3 if stale else 0)

@@ -7,8 +7,8 @@
 //+------------------------------------------------------------------+
 #property copyright   "AI Forest bot"
 #property version     "1.00"
-#property description "Random Forest сигнал за злато H1 - същият модел като Python бота."
-#property description "Изпраща заявки само на демо сметка; реалните сметки са защитени по подразбиране."
+#property description "Random Forest signal for gold H1 - the same model as the Python bot."
+#property description "Sends orders only in a demo account; real accounts are protected by default."
 
 #include "AI_Forest_Model.mqh"
 #include "AI_Forest_Core.mqh"
@@ -16,26 +16,26 @@
 #define AF_WINDOW 300          // the Python bot uses the same number of closed bars
 #define AF_DIR    "AI_Forest"  // folder in MQL5\Files for the logs
 
-input group "Безопасност"
-input bool   InpDryRun           = false;     // Праща заявки на демо; реалните сметки остават защитени
-input bool   InpAllowRealAccount = false;     // Разреши търговия в РЕАЛНА сметка
-input long   InpRealAccountLogin = 0;         // Номер на разрешената реална сметка
-input group "Сигнал и риск"
-input double InpProbThreshold    = 0.55;      // Мин. увереност на модела (до 1)
-input double InpRiskPercent      = 1.0;       // Риск на сделка, % от баланса (до 5)
-input double InpMaxDailyLossPct  = 3.0;       // Спри за деня при загуба, % (до 20)
-input int    InpMaxOpenPositions = 1;         // Макс. отворени позиции по символа (1-5)
+input group "Safety"
+input bool   InpDryRun           = false;     // Sends orders on demo; real accounts stay protected
+input bool   InpAllowRealAccount = false;     // Allow trading in a REAL account
+input long   InpRealAccountLogin = 0;         // Number of the allowed real account
+input group "Signal and risk"
+input double InpProbThreshold    = 0.55;      // Min. confidence of the model (up to 1)
+input double InpRiskPercent      = 1.0;       // Risk per trade, % of the balance (up to 5)
+input double InpMaxDailyLossPct  = 3.0;       // Stop for the day at a loss of, % (up to 20)
+input int    InpMaxOpenPositions = 1;         // Max. open positions in the symbol (1-5)
 input double InpSlAtrMult        = 1.5;       // Stop Loss = ATR x
 input double InpTpAtrMult        = 3.0;       // Take Profit = ATR x
-input group "Изпълнение"
-input long   InpMagic            = 20260825;  // Magic номер
-input int    InpDeviationPoints  = 20;        // Допустимо отклонение, пунктове
-input int    InpMaxSignalAgeBars = 2;         // Без сделка след пауза над толкова свещи
-input int    InpMaxSignalDelaySec = 300;      // Без сделка, ако свещта е затворена преди повече секунди
-input bool   InpAllowAnySymbol   = false;     // Разреши символ, различен от злато (моделът е за злато)
-input group "Логове"
-input bool   InpLogSignals       = true;      // Записвай сигналите в MQL5\Files\AI_Forest
-input int    InpSelfTestBars     = 100;       // При старт: сигнал за толкова минали свещи (0 = без)
+input group "Execution"
+input long   InpMagic            = 20260825;  // Magic number
+input int    InpDeviationPoints  = 20;        // Allowed deviation, points
+input int    InpMaxSignalAgeBars = 2;         // No trade after a break of more than this many bars
+input int    InpMaxSignalDelaySec = 300;      // No trade if the bar closed more than this many seconds ago
+input bool   InpAllowAnySymbol   = false;     // Allow a symbol other than gold (the model is for gold)
+input group "Logs"
+input bool   InpLogSignals       = true;      // Write the signals to MQL5\Files\AI_Forest
+input int    InpSelfTestBars     = 100;       // At start: the signal for this many past bars (0 = none)
 
 datetime g_lastBar      = 0;     // the current (not yet closed) bar
 bool     g_live         = false; // true = sends real orders
@@ -49,25 +49,25 @@ int OnInit()
   {
    if(_Period != PERIOD_H1)
      {
-      Alert("AI Forest: моделът е обучен на H1. Сложи EA-то на H1 графика (сега: ", EnumToString(_Period), ").");
+      Alert("AI Forest: the model is trained on H1. Put the EA on an H1 chart (now: ", EnumToString(_Period), ").");
       return INIT_PARAMETERS_INCORRECT;
      }
    if(InpRiskPercent <= 0 || InpRiskPercent > 5 || InpMaxDailyLossPct <= 0 || InpMaxDailyLossPct > 20 ||
       InpMaxOpenPositions < 1 || InpMaxOpenPositions > 5 || InpSlAtrMult <= 0 || InpTpAtrMult <= 0 ||
       InpProbThreshold <= 0 || InpProbThreshold > 1 || InpMaxSignalAgeBars < 1 || InpMaxSignalDelaySec < 10)
      {
-      Alert("AI Forest: невалидни настройки (риск до 5%, дневен лимит до 20%, позиции 1-5, праг до 1).");
+      Alert("AI Forest: invalid settings (risk up to 5%, daily limit up to 20%, positions 1-5, threshold up to 1).");
       return INIT_PARAMETERS_INCORRECT;
      }
    if(StringFind(_Symbol, "XAU") < 0 && StringFind(_Symbol, "GOLD") < 0)
      {
       if(!InpAllowAnySymbol)
         {
-         Alert("AI Forest: моделът е обучен на злато (XAUUSD), а графиката е ", _Symbol,
-               ". Сложи EA-то на графика на златото.");
+         Alert("AI Forest: the model is trained on gold (XAUUSD), but the chart is ", _Symbol,
+               ". Put the EA on a gold chart.");
          return INIT_PARAMETERS_INCORRECT;
         }
-      Print("AI Forest: ВНИМАНИЕ - моделът е обучен на злато (XAUUSD), а графиката е ", _Symbol, ".");
+      Print("AI Forest: WARNING - the model is trained on gold (XAUUSD), but the chart is ", _Symbol, ".");
      }
 
    SetupAccount();
@@ -94,7 +94,7 @@ bool CheckAccount()
    if(login == 0 || (login == g_login && server == g_server)) // number AND server: one number can exist at two brokers
       return false;
    // Usually MT5 restarts the EA by itself when the account changes, but we do not rely on it.
-   Print("AI Forest: сметката в MT5 се смени (", g_login, " ", g_server, " -> ", login, " ", server, ").");
+   Print("AI Forest: the account in MT5 changed (", g_login, " ", g_server, " -> ", login, " ", server, ").");
    SetupAccount();
    g_selfTestDone = (InpSelfTestBars <= 0);
    return true;
@@ -119,28 +119,28 @@ void SetupAccount()
    if(g_login == 0)
      {
       g_live = false;
-      Print("AI Forest: MT5 още не е влязъл в сметка - чакам.");
+      Print("AI Forest: MT5 is not logged into an account yet - waiting.");
       return;
      }
    ENUM_ACCOUNT_TRADE_MODE mode = (ENUM_ACCOUNT_TRADE_MODE)AccountInfoInteger(ACCOUNT_TRADE_MODE);
    bool isDemo = (mode == ACCOUNT_TRADE_MODE_DEMO);
    bool isReal = (mode == ACCOUNT_TRADE_MODE_REAL);
    g_live = !InpDryRun;
-   string modeText = InpDryRun ? "DRY RUN (само записва)" : "НА ЖИВО (праща поръчки)";
+   string modeText = InpDryRun ? "DRY RUN (only records)" : "LIVE (sends orders)";
    if(g_live && !isDemo && !(isReal && InpAllowRealAccount && InpRealAccountLogin == g_login))
      {
       g_live = false;
-      modeText = isReal ? "НАБЛЮДЕНИЕ: реална сметка, която не е разрешена"
-                        : "НАБЛЮДЕНИЕ: състезателна сметка; поръчки се изпращат само на демо";
-      Print("AI Forest: търговията е разрешена само на демо сметка. Текущият тип е ",
-            isReal ? "реален." : "състезателен.");
+      modeText = isReal ? "WATCHING: a real account that is not allowed"
+                        : "WATCHING: a contest account; orders are sent only on demo";
+      Print("AI Forest: trading is allowed only in a demo account. The current type is ",
+            isReal ? "real." : "contest.");
      }
    if(g_live && (!TerminalInfoInteger(TERMINAL_TRADE_ALLOWED) || !MQLInfoInteger(MQL_TRADE_ALLOWED)))
-      Print("AI Forest: търговията е забранена - включи бутона Algo Trading в MT5 и ",
-            "'Allow Algo Trading' в настройките на EA-то.");
-   Print("AI Forest: сметка ", g_login, isReal ? " (реална)" : (isDemo ? " (демо)" : " (състезателна)"),
-         ", ", _Symbol, " H1, режим: ",
-         modeText, ". Модел: ", AF_MODEL_ID);
+      Print("AI Forest: trading is forbidden - turn on the Algo Trading button in MT5 and ",
+            "'Allow Algo Trading' in the settings of the EA.");
+   Print("AI Forest: account ", g_login, isReal ? " (real)" : (isDemo ? " (demo)" : " (contest)"),
+         ", ", _Symbol, " H1, mode: ",
+         modeText, ". Model: ", AF_MODEL_ID);
 
   }
 
@@ -149,7 +149,7 @@ void OnDeinit(const int reason)
   {
    EventKillTimer();
    if(reason == REASON_ACCOUNT)
-      Print("AI Forest: смяна на сметката - продължавам с новата, първата сделка е след затварянето на текущата свещ.");
+      Print("AI Forest: the account changed - going on with the new one, the first trade is after the close of the current bar.");
   }
 
 //+------------------------------------------------------------------+
@@ -201,7 +201,7 @@ void OnNewBar(datetime bar)
    int got = CopyRates(_Symbol, PERIOD_H1, 1, AF_WINDOW, r); // only CLOSED bars, the oldest first
    if(got < AF_WINDOW)
      {
-      Print("AI Forest: още няма достатъчно история (", got, " от ", AF_WINDOW, " свещи) - пропускам свещта.");
+      Print("AI Forest: not enough history yet (", got, " of ", AF_WINDOW, " bars) - skipping the bar.");
       return;
      }
    datetime closed = r[AF_WINDOW - 1].time;
@@ -210,7 +210,7 @@ void OnNewBar(datetime bar)
    double atr = 0.0;
    if(!SignalAt(r, 0, feat, proba, atr))
      {
-      Print("AI Forest: индикаторите не са дефинирани за свещ ", TimeToString(closed), " - пропускам.");
+      Print("AI Forest: the indicators are not defined for bar ", TimeToString(closed), " - skipping.");
       return;
      }
    int best = AF_ArgMax(proba);
@@ -218,14 +218,14 @@ void OnNewBar(datetime bar)
    string action;
    long late = (long)(TimeCurrent() - bar); // seconds after the bar's close (by the server's clock)
    if(bar - closed > InpMaxSignalAgeBars * PeriodSeconds(PERIOD_H1))
-      action = "пазарът току-що отвори след пауза - сигналът е стар, изчаквам следващата свещ";
+      action = "the market has just opened after a break - the signal is old, waiting for the next bar";
    else if(late > InpMaxSignalDelaySec)
-      action = "свещта е затворена преди " + IntegerToString(late / 60) +
-               " мин (връзката е прекъсвала?) - сигналът е закъснял, изчаквам следващата свещ";
+      action = "the bar closed " + IntegerToString(late / 60) +
+               " min ago (was the connection lost?) - the signal is late, waiting for the next bar";
    else
       action = Decide(side, proba[best], atr);
-   Print("AI Forest: Свещ ", TimeToString(closed), " | Сигнал=", SideName(side),
-         " | увереност=(SELL: ", DoubleToString(proba[0], 2), ", HOLD: ", DoubleToString(proba[1], 2),
+   Print("AI Forest: Bar ", TimeToString(closed), " | Signal=", SideName(side),
+         " | confidence=(SELL: ", DoubleToString(proba[0], 2), ", HOLD: ", DoubleToString(proba[1], 2),
          ", BUY: ", DoubleToString(proba[2], 2), ") | ATR=", DoubleToString(atr, 5), " | ", action);
    if(InpLogSignals)
       LogSignal(closed, side, proba, atr, action);
@@ -237,16 +237,16 @@ void OnNewBar(datetime bar)
 string Decide(int side, double conf, double atr)
   {
    if(side == 0 || conf < InpProbThreshold)
-      return "няма достатъчно уверен сигнал (праг " + DoubleToString(InpProbThreshold, 2) + ") - без сделка";
+      return "no signal that is confident enough (threshold " + DoubleToString(InpProbThreshold, 2) + ") - no trade";
    if(DailyLossHit())
-      return "достигнат дневен лимит на загуба (" + DoubleToString(InpMaxDailyLossPct, 1) + "%) - без нови сделки днес";
+      return "the daily loss limit is reached (" + DoubleToString(InpMaxDailyLossPct, 1) + "%) - no new trades today";
    if(CountPositions() >= InpMaxOpenPositions)
-      return "вече има отворена позиция - изчаквам";
+      return "there is already an open position - waiting";
    double slDist = atr * InpSlAtrMult;
    double tpDist = atr * InpTpAtrMult;
    double lot = LotForRisk(slDist);
    if(lot <= 0)
-      return "лотът е 0 - пропускам (причината е в съобщението по-горе)";
+      return "the lot is 0 - skipping (the reason is in the message above)";
    return SendOrder(side, lot, slDist, tpDist);
   }
 
@@ -315,9 +315,9 @@ double LotForRisk(double slDist)
    if(lot <= 0 && moneyPerPrice > 0 && balance > 0)
      {
       double minRisk = vmin * slDist * moneyPerPrice;
-      Print("AI Forest: дори минималният лот ", DoubleToString(vmin, 2), " би рискувал ", DoubleToString(minRisk, 2), " ",
+      Print("AI Forest: even the minimum lot ", DoubleToString(vmin, 2), " would risk ", DoubleToString(minRisk, 2), " ",
             AccountInfoString(ACCOUNT_CURRENCY), " (", DoubleToString(minRisk / balance * 100.0, 1),
-            "% от баланса), а лимитът е ", DoubleToString(InpRiskPercent, 1), "%. Пропускам сделката.");
+            "% of the balance), and the limit is ", DoubleToString(InpRiskPercent, 1), "%. Skipping the trade.");
      }
    return lot;
   }
@@ -344,7 +344,7 @@ string SendOrder(int side, double lot, double slDist, double tpDist)
   {
    MqlTick tick;
    if(!SymbolInfoTick(_Symbol, tick))
-      return "няма текуща цена - пропускам";
+      return "no current price - skipping";
    bool buy = (side == 1);
    double price = buy ? tick.ask : tick.bid;
    MqlTradeRequest req;
@@ -361,7 +361,7 @@ string SendOrder(int side, double lot, double slDist, double tpDist)
    req.comment      = "ai-forest";
    req.type_time    = ORDER_TIME_GTC;
    req.type_filling = Filling();
-   string what = (buy ? "BUY " : "SELL ") + DoubleToString(lot, 2) + " лота " + _Symbol + " @ " +
+   string what = (buy ? "BUY " : "SELL ") + DoubleToString(lot, 2) + " lots " + _Symbol + " @ " +
                  DoubleToString(price, _Digits) + " | SL=" + DoubleToString(req.sl, _Digits) +
                  " TP=" + DoubleToString(req.tp, _Digits);
    if(!g_live)
@@ -369,16 +369,16 @@ string SendOrder(int side, double lot, double slDist, double tpDist)
       MqlTradeCheckResult chk;
       ZeroMemory(chk);
       bool ok = OrderCheck(req, chk) && chk.retcode == 0;
-      string verdict = ok ? "брокерът би я приел (OrderCheck OK)"
-                       : "брокерът би я ОТКАЗАЛ (" + IntegerToString(chk.retcode) + ": " + chk.comment + ")";
-      return "[DRY RUN] щях да пратя " + what + " | " + verdict;
+      string verdict = ok ? "the broker would accept it (OrderCheck OK)"
+                       : "the broker would REFUSE it (" + IntegerToString(chk.retcode) + ": " + chk.comment + ")";
+      return "[DRY RUN] I would send " + what + " | " + verdict;
      }
    MqlTradeResult res;
    ZeroMemory(res);
    bool sent = OrderSend(req, res);
    if(!sent || (res.retcode != TRADE_RETCODE_DONE && res.retcode != TRADE_RETCODE_DONE_PARTIAL))
-      return "поръчката се провали (" + IntegerToString(res.retcode) + ": " + res.comment + ") - " + what;
-   return "поръчка изпълнена: " + what + " | тикет " + IntegerToString((long)res.order);
+      return "the order failed (" + IntegerToString(res.retcode) + ": " + res.comment + ") - " + what;
+   return "order filled: " + what + " | ticket " + IntegerToString((long)res.order);
   }
 
 string SideName(int side)
@@ -397,7 +397,7 @@ void LogSignal(datetime closed, int side, const double &proba[], double atr, str
    int h = FileOpen(name, FILE_READ | FILE_WRITE | FILE_TXT | FILE_ANSI | FILE_SHARE_READ, ';', CP_UTF8);
    if(h == INVALID_HANDLE)
      {
-      Print("AI Forest: не мога да пиша в MQL5\\Files\\", name, " (грешка ", GetLastError(), ").");
+      Print("AI Forest: cannot write to MQL5\\Files\\", name, " (error ", GetLastError(), ").");
       return;
      }
    if(FileSize(h) == 0)
@@ -422,7 +422,7 @@ bool SelfTest(int bars)
    if(got < AF_WINDOW)
      {
       if(!g_waitLogged)
-         Print("AI Forest: самопроверката чака историята да се зареди (", got, " свещи) - ще опитам пак след малко.");
+         Print("AI Forest: the self-test is waiting for the history to load (", got, " bars) - I will try again in a moment.");
       g_waitLogged = true;
       return false;
      }
@@ -431,7 +431,7 @@ bool SelfTest(int bars)
    int h = FileOpen(name, FILE_WRITE | FILE_TXT | FILE_ANSI, ';', CP_UTF8);
    if(h == INVALID_HANDLE)
      {
-      Print("AI Forest: не мога да пиша в MQL5\\Files\\", name, " (грешка ", GetLastError(), ").");
+      Print("AI Forest: cannot write to MQL5\\Files\\", name, " (error ", GetLastError(), ").");
       return true; // so that it does not retry forever
      }
    FileWriteString(h, "time,ok,rsi,macd,macd_signal,macd_diff,ema_diff,price_vs_ema_trend,bb_pct,atr_pct," +
@@ -454,8 +454,8 @@ bool SelfTest(int bars)
          valid++;
      }
    FileClose(h);
-   Print("AI Forest: самопроверка - сигналът за последните ", n, " свещи (", valid, " валидни) е в MQL5\\Files\\",
-         name, ". Сравнение с Python: python check_ea.py");
+   Print("AI Forest: self-test - the signal for the last ", n, " bars (", valid, " valid) is in MQL5\\Files\\",
+         name, ". Comparison with Python: python check_ea.py");
    return true;
   }
 //+------------------------------------------------------------------+

@@ -172,7 +172,7 @@ class NewsGuard:
             _write_json_atomic(self.cache_file, data)
             self._mtime = os.path.getmtime(self.cache_file)
         except OSError as e:
-            self.log.warning(f"Календарът с новините не се записа ({e}).")
+            self.log.warning(f"The news calendar was not written ({e}).")
 
     # ---------- downloading ----------
     def refresh(self, now=None):
@@ -206,8 +206,8 @@ class NewsGuard:
             with self._lock:
                 self.error = "; ".join(errors)[:300]
                 self.fail_since = self.fail_since or now
-            self.log.warning(f"Календарът с новините не се изтегли ({self.error}); ползвам запазения "
-                             "(или вградените правила).")
+            self.log.warning(f"The news calendar was not downloaded ({self.error}); using the saved one "
+                             "(or the built-in rules).")
             self.save_cache()
             return False
         with self._lock:
@@ -219,7 +219,7 @@ class NewsGuard:
             self._next = now + float(cfg("NEWS_REFRESH_HOURS", 6)) * 3600
             n_week = sum(1 for e in self.events if now - 86400 < e["ts"] < now + 7 * 86400)
         self.save_cache()
-        self.log.info(f"Календарът с новините е обновен: {n_week} важни новини през следващата седмица.")
+        self.log.info(f"The news calendar is updated: {n_week} important news items in the next week.")
         return True
 
     # ---------- checks ----------

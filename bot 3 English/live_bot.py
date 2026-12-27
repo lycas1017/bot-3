@@ -65,23 +65,23 @@ def pinned_login():
     try:
         return int(value)
     except ValueError:
-        raise SystemExit(f"MT5_ACCOUNT в .env трябва да е номер на сметка, а е {value!r}.")
+        raise SystemExit(f"MT5_ACCOUNT in .env must be an account number, but it is {value!r}.")
 
 
 def trading_cycle(settings, model, scaler, session, current_bar):
     # If the connection was lost, the new bar is seen late: then the signal is old.
     tick = mt5.symbol_info_tick(session.symbol)
     if tick is None:
-        log.warning(f"Няма текуща цена за {session.symbol} - пропускам тази свещ.")
+        log.warning(f"There is no current price for {session.symbol} - skipping this bar.")
         return
     delay = bar_close_delay(tick.time, current_bar)
     if delay < 0:  # the price is from before the new bar: MT5 is still synchronising after a lost connection
-        log.warning("Последната цена е по-стара от новата свещ (връзката току-що се е върнала?) - "
-                    "не се вижда колко е закъсняла свещта, пропускам я.")
+        log.warning("The last price is older than the new bar (did the connection just come back?) - "
+                    "it is not known how late the bar is, skipping it.")
         return
     if delay > config.MAX_SIGNAL_DELAY_SECONDS:
-        log.warning(f"Свещта е затворена преди {delay / 60:.0f} мин (връзката е прекъсвала?) - "
-                    "сигналът е закъснял, изчаквам следващата свещ.")
+        log.warning(f"The bar closed {delay / 60:.0f} min ago (was the connection lost?) - "
+                    "the signal is late, waiting for the next bar.")
         return
 
     # Only CLOSED bars: the model was trained and backtested on exactly such bars.
@@ -90,8 +90,8 @@ def trading_cycle(settings, model, scaler, session, current_bar):
 
     bar_seconds = df.index.to_series().diff().median().total_seconds()
     if is_stale(last_closed, current_bar, bar_seconds, MAX_SIGNAL_AGE_BARS):
-        log.info(f"Пазарът току-що е отворил след пауза (последна свещ {last_closed}) - "
-                 f"сигналът е стар, изчаквам следващата свещ.")
+        log.info(f"The market has just opened after a break (last bar {last_closed}) - "
+                 f"the signal is old, waiting for the next bar.")
         return
 
     d = signal_engine.decide(df, settings, model, scaler)
@@ -106,44 +106,45 @@ def trading_cycle(settings, model, scaler, session, current_bar):
 def reconnect():
     """Only attaches to the terminal again. Sends no password and does not switch the account:
     if you switched the account in MT5 by hand, the bot goes on with it."""
-    log.warning("Няколко поредни грешки - опитвам повторно свързване с MT5...")
+    log.warning("Several errors in a row - trying to connect to MT5 again...")
     try:
         disconnect()
         info = connect(path=os.getenv("MT5_PATH"))
-        log.info(f"Свързан отново (сметка {info.login}).")
+        log.info(f"Connected again (account {info.login}).")
     except Exception as e:
-        log.error(f"Повторното свързване не успя: {e} Ще пробвам пак.")
+        log.error(f"Connecting again did not succeed: {e} I will try again.")
 
 
 def main():
-    parser = argparse.ArgumentParser(description="AI бот за ЕДНА сметка в MetaTrader 5")
+    parser = argparse.ArgumentParser(description="AI bot for ONE account in MetaTrader 5")
     parser.add_argument("--yes", action="store_true",
-                        help="не питай за потвърждение при разрешени реални сметки (автоматичен старт)")
+                        help="do not ask for confirmation when real accounts are allowed (automatic start)")
     args = parser.parse_args()
 
     if not acquire_instance_lock():
-        log.error("Друг бот от тази папка (sync_bot.py или live_bot.py) вече работи - втори не пускам. "
-                  "За рестарт: спри го (stop_bot.cmd или файл STOP) и пусни отново.")
+        log.error("Another bot from this folder (sync_bot.py or live_bot.py) is already running - not starting a "
+                  "second one. "
+                  "To restart: stop it (stop_bot.cmd or a STOP file) and start it again.")
         raise SystemExit(3)
     clear_stop_file(log)  # an old STOP file from a previous stop
     connect_from_env()
     tf_name = TIMEFRAME_NAMES.get(config.TIMEFRAME, config.TIMEFRAME)
-    log.info(f"Символ={config.SYMBOL} | Timeframe={tf_name} | DRY_RUN={config.DRY_RUN}")
-    log.info("Разходи (execution_costs.py): " + ec.guards_text(ec.guard_settings(config), datetime.now(timezone.utc))
-             + ". Спредът и поръчките се записват в logs/spread_*.csv и logs/executions_*.csv.")
+    log.info(f"Symbol={config.SYMBOL} | Timeframe={tf_name} | DRY_RUN={config.DRY_RUN}")
+    log.info("Costs (execution_costs.py): " + ec.guards_text(ec.guard_settings(config), datetime.now(timezone.utc))
+             + ". The spread and the orders are written to logs/spread_*.csv and logs/executions_*.csv.")
     real_confirmed = False
     if config.DRY_RUN:
-        log.info("DRY_RUN=True -> ботът НЯМА да праща реални поръчки, само ще логва какво би направил.")
+        log.info("DRY_RUN=True -> the bot will NOT send real orders, it will only log what it would do.")
     else:
-        log.warning("DRY_RUN=False -> ботът ЩЕ праща поръчки в демо сметки! В реални - само ако са в "
-                    "REAL_ACCOUNTS_ALLOWED и потвърдиш. Увери се, че си тествал достатъчно на демо сметка.")
+        log.warning("DRY_RUN=False -> the bot WILL send orders in demo accounts! In real ones only if they are in "
+                    "REAL_ACCOUNTS_ALLOWED and you confirm. Make sure you have tested enough on a demo account.")
         # The Algo Trading button is checked by AccountSession at every account check.
         real_confirmed = confirm_real_trading(config.REAL_ACCOUNTS_ALLOWED, args.yes, log)
 
     settings = signal_engine.signal_settings(config)
     bundle = load_model_bundle() if signal_engine.needs_model(settings) else {"model": None, "scaler": None}
     model, scaler = bundle["model"], bundle["scaler"]
-    log.info(f"Активна стратегия: {signal_engine.describe(settings)}.")
+    log.info(f"Active strategy: {signal_engine.describe(settings)}.")
     session = AccountSession(log=log, pinned_login=pinned_login(), preferred_symbol=config.SYMBOL,
                              dry_run=config.DRY_RUN, real_logins_allowed=config.REAL_ACCOUNTS_ALLOWED,
                              real_confirmed=real_confirmed)
@@ -152,12 +153,12 @@ def main():
     errors = 0
     write_pid("live_bot")
     if keep_awake(True):
-        log.info("Компютърът няма да заспи, докато ботът работи (екранът пак може да изгасне). "
-                 "Изключва се с KEEP_PC_AWAKE = False в config.py.")
+        log.info("The computer will not go to sleep while the bot is running (the screen can still turn off). "
+                 "Turn this off with KEEP_PC_AWAKE = False in config.py.")
     try:
         while True:
             if stop_requested():
-                log.info("Намерен файл STOP - спирам. (Файлът се изтрива сам при следващото пускане.)")
+                log.info("Found a STOP file - stopping. (The file is deleted by itself at the next start.)")
                 break
             try:
                 if session.refresh():
@@ -168,7 +169,8 @@ def main():
                         # We do not trade right away: the signal from the last closed bar may be
                         # almost an hour old. We wait for the current bar to close (H1 -> up to 60 min).
                         last_bar_time = bar_time
-                        log.info(f"Текущата свещ ({bar_time}) още се формира - първият сигнал ще е при затварянето ѝ.")
+                        log.info(f"The current bar ({bar_time}) is still forming - the first signal will be at "
+                                 "its close.")
                     elif bar_time != last_bar_time:
                         last_bar_time = bar_time
                         trading_cycle(settings, model, scaler, session, bar_time)
@@ -178,7 +180,7 @@ def main():
             except Exception as e:
                 # A temporary problem (connection, terminal, data) must not stop the bot.
                 errors += 1
-                log.exception(f"Грешка в цикъла (поредна #{errors}): {e}")
+                log.exception(f"Error in the loop (number {errors} in a row): {e}")
                 if errors >= 3:
                     reconnect()
                     errors = 0
@@ -186,12 +188,12 @@ def main():
             time.sleep(config.CHECK_INTERVAL_SECONDS)
 
     except KeyboardInterrupt:
-        log.info("Спиране по заявка на потребителя (Ctrl+C).")
+        log.info("Stopping on the user's request (Ctrl+C).")
     finally:
         keep_awake(False)
         disconnect()
         remove_pid("live_bot")
-        log.info("Връзката към MT5 е затворена.")
+        log.info("The connection to MT5 is closed.")
 
 
 if __name__ == "__main__":

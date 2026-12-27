@@ -16,7 +16,7 @@ from datetime import date, datetime, timedelta, timezone
 from execution_costs import new_york_offset_hours
 
 BAR_SECONDS = 60
-STRATEGY_NAMES = {"vwap": "VWAP", "ema50": "50 EMA", "orb": "15-мин диапазон", "f369": "369 Time & Price"}
+STRATEGY_NAMES = {"vwap": "VWAP", "ema50": "50 EMA", "orb": "15-min range", "f369": "369 Time & Price"}
 
 
 # ---------- NYSE calendar (without external data) ----------
@@ -59,17 +59,17 @@ def nyse_holidays(year) -> dict:
     out = {}
     ny = date(year, 1, 1)
     if ny.weekday() != 5:  # New Year's Day on a Saturday is not observed on Friday 31 December
-        out[_observed(ny)] = "Нова година"
-    out[_nth_weekday(year, 1, 0, 3)] = "Ден на Мартин Лутър Кинг"
-    out[_nth_weekday(year, 2, 0, 3)] = "Ден на президентите"
-    out[_easter(year) - timedelta(days=2)] = "Разпети петък"
-    out[_last_weekday(year, 5, 0)] = "Ден на паметта"
+        out[_observed(ny)] = "New Year's Day"
+    out[_nth_weekday(year, 1, 0, 3)] = "Martin Luther King Jr. Day"
+    out[_nth_weekday(year, 2, 0, 3)] = "Presidents' Day"
+    out[_easter(year) - timedelta(days=2)] = "Good Friday"
+    out[_last_weekday(year, 5, 0)] = "Memorial Day"
     if year >= 2022:
         out[_observed(date(year, 6, 19))] = "Juneteenth"
-    out[_observed(date(year, 7, 4))] = "Ден на независимостта"
-    out[_nth_weekday(year, 9, 0, 1)] = "Ден на труда"
-    out[_nth_weekday(year, 11, 3, 4)] = "Денят на благодарността"
-    out[_observed(date(year, 12, 25))] = "Коледа"
+    out[_observed(date(year, 7, 4))] = "Independence Day"
+    out[_nth_weekday(year, 9, 0, 1)] = "Labor Day"
+    out[_nth_weekday(year, 11, 3, 4)] = "Thanksgiving Day"
+    out[_observed(date(year, 12, 25))] = "Christmas"
     return out
 
 
@@ -126,7 +126,7 @@ def session_for(day, calendar=None) -> Session:
         return Session(day, True, int(et_to_utc(day, oh, om).timestamp()), int(et_to_utc(day, ch, cm).timestamp()),
                        early=(ch, cm) < (16, 0))
     if day.weekday() >= 5:
-        return Session(day, False, holiday="почивен ден")
+        return Session(day, False, holiday="holiday")
     name = nyse_holidays(day.year).get(day)
     if name:
         return Session(day, False, holiday=name)
@@ -177,7 +177,7 @@ def market_clock(now_ts, calendar=None) -> Clock:
 # ---------- the Asian session (gold) ----------
 ASIA_OPEN_UTC = (0, 0)   # 09:00 in Tokyo (Japan has no summer time)
 ASIA_CLOSE_UTC = (8, 0)  # 16:00 in Hong Kong
-ASIA_GOLD_CLOSED = {(12, 25): "Коледа", (1, 1): "Нова година"}
+ASIA_GOLD_CLOSED = {(12, 25): "Christmas", (1, 1): "New Year's Day"}
 
 
 def utc_date(ts) -> date:
@@ -188,7 +188,7 @@ def asia_session(day, open_utc=ASIA_OPEN_UTC, close_utc=ASIA_CLOSE_UTC) -> Sessi
     """The Asian session of gold for the date day (UTC): from the Tokyo open to the Hong Kong close.
     Weekdays only; the holidays there do not stop gold (it trades all over the world)."""
     if day.weekday() >= 5:
-        return Session(day, False, holiday="почивен ден", kind="asia")
+        return Session(day, False, holiday="holiday", kind="asia")
     if (day.month, day.day) in ASIA_GOLD_CLOSED:  # the gold market is closed everywhere then
         return Session(day, False, holiday=ASIA_GOLD_CLOSED[(day.month, day.day)], kind="asia")
     base = datetime(day.year, day.month, day.day, tzinfo=timezone.utc)
@@ -219,7 +219,7 @@ def london_session(day, open_utc=LONDON_OPEN_UTC) -> Session:
     """The London session for the date day (UTC): from 08:00 UTC to the New York stock exchange open (9:30 ET,
     summer time is worked out automatically), without the holidays when gold does not trade anywhere."""
     if day.weekday() >= 5:
-        return Session(day, False, holiday="почивен ден", kind="london")
+        return Session(day, False, holiday="holiday", kind="london")
     if (day.month, day.day) in ASIA_GOLD_CLOSED:
         return Session(day, False, holiday=ASIA_GOLD_CLOSED[(day.month, day.day)], kind="london")
     base = datetime(day.year, day.month, day.day, tzinfo=timezone.utc)
@@ -246,7 +246,7 @@ def f369_session(day, calendar=None) -> Session:
     """02:30 - 16:00 in New York (09:30 - 23:00 in Sofia). On a US holiday and when the stock exchange closes
     early, the metals market stops earlier, so the end is at 13:00."""
     if day.weekday() >= 5:
-        return Session(day, False, holiday="почивен ден", kind="f369")
+        return Session(day, False, holiday="holiday", kind="f369")
     if (day.month, day.day) in ASIA_GOLD_CLOSED:
         return Session(day, False, holiday=ASIA_GOLD_CLOSED[(day.month, day.day)], kind="f369")
     us = session_for(day, calendar)
@@ -386,10 +386,10 @@ def read_market(strategy, bars, session, now_ts, *, break_atr=0.05, or_minutes=1
     r = Reading(level_name={"vwap": "VWAP", "ema50": "EMA50", "orb": "OR"}.get(strategy, strategy))
     bars = closed_bars(bars, now_ts)
     if not session.trading:
-        r.note = "Борсата днес е затворена."
+        r.note = "The exchange is closed today."
         return r
     if len(bars) < 2:
-        r.note = "Чакам свещи..."
+        r.note = "Waiting for bars..."
         return r
     atrs = atr(bars, atr_period)
     last, prev = bars[-1], bars[-2]
@@ -405,14 +405,14 @@ def read_market(strategy, bars, session, now_ts, *, break_atr=0.05, or_minutes=1
         r.or_hi, r.or_lo = hi, lo
         lv = [None] * len(bars)
     else:
-        raise ValueError(f"непозната стратегия {strategy}")
+        raise ValueError(f"unknown strategy {strategy}")
     r.levels = lv[-120:]
     if r.atr is None or r.atr <= 0:
-        r.note = "Затоплям индикаторите (ATR)..."
+        r.note = "Warming up the indicators (ATR)..."
         return r
     a = r.atr
     if not in_session:
-        r.note = ("Сесията още не е започнала." if last.t < session.open_ts else "Сесията приключи.")
+        r.note = ("The session has not started yet." if last.t < session.open_ts else "The session is over.")
         if strategy != "orb" and lv[-1] is not None:
             r.level, r.dist_atr = lv[-1], (last.c - lv[-1]) / a
         return r
@@ -420,7 +420,7 @@ def read_market(strategy, bars, session, now_ts, *, break_atr=0.05, or_minutes=1
     if strategy == "orb":
         if hi is None or not done or last.t < session.open_ts + or_minutes * 60:
             built = max(0, min(or_minutes, int((last.t + BAR_SECONDS - session.open_ts) // 60)))
-            r.note = f"Диапазонът 9:30-9:45 се формира ({built}/{or_minutes} мин)."
+            r.note = f"The 9:30-9:45 range is forming ({built}/{or_minutes} min)."
             return r
         up, dn = hi + break_atr * a, lo - break_atr * a
         if last.c >= up and prev.c < up:
@@ -429,30 +429,31 @@ def read_market(strategy, bars, session, now_ts, *, break_atr=0.05, or_minutes=1
             r.signal, r.level = -1, lo
         if r.signal:
             r.dist_atr = (last.c - r.level) / a
-            r.note = (f"Пробив {'НАГОРЕ' if r.signal > 0 else 'НАДОЛУ'}: затваряне "
-                      f"{_fmt(last.c)} {'над' if r.signal > 0 else 'под'} диапазона ({_fmt(lo)}-{_fmt(hi)}).")
+            r.note = (f"Breakout {'UP' if r.signal > 0 else 'DOWN'}: a close "
+                      f"{_fmt(last.c)} {'above' if r.signal > 0 else 'below'} the range ({_fmt(lo)}-{_fmt(hi)}).")
             r.charge, r.ready_side = 1.0, r.signal
             return r
         d_up, d_dn = (up - last.c) / a, (last.c - dn) / a
         if last.c > hi:  # already above the range (the breakout has passed): watch for a return
             r.level, r.ready_side, dist = hi, 0, None
-            r.note = f"Над диапазона ({_fmt(hi)}); пробивът вече е бил. Чакам ново затваряне вътре."
+            r.note = f"Above the range ({_fmt(hi)}); the breakout has already happened. Waiting for a new close inside."
         elif last.c < lo:
             r.level, r.ready_side, dist = lo, 0, None
-            r.note = f"Под диапазона ({_fmt(lo)}); пробивът вече е бил. Чакам ново затваряне вътре."
+            r.note = f"Below the range ({_fmt(lo)}); the breakout has already happened. Waiting for a new close inside."
         elif d_up <= d_dn:
             r.level, r.ready_side, dist = hi, 1, d_up
-            r.note = f"В диапазона {_fmt(lo)}-{_fmt(hi)}. По-близо до горната граница: BUY при затваряне над {_fmt(up)}."
+            r.note = f"In the range {_fmt(lo)}-{_fmt(hi)}. Closer to the upper border: BUY on a close above {_fmt(up)}."
         else:
             r.level, r.ready_side, dist = lo, -1, d_dn
-            r.note = f"В диапазона {_fmt(lo)}-{_fmt(hi)}. По-близо до долната граница: SELL при затваряне под {_fmt(dn)}."
+            r.note = (f"In the range {_fmt(lo)}-{_fmt(hi)}. Closer to the lower border: "
+                      f"SELL on a close below {_fmt(dn)}.")
         r.dist_atr = (last.c - r.level) / a
         r.charge = _clamp(1 - dist / charge_span) if dist is not None else 0.0
         return r
 
     lvl, lvl_prev = lv[-1], lv[-2]
     if lvl is None or lvl_prev is None:
-        r.note = f"Затоплям {r.level_name}..."
+        r.note = f"Warming up {r.level_name}..."
         return r
     r.level, r.dist_atr = lvl, (last.c - lvl) / a
     up, dn = lvl + break_atr * a, lvl - break_atr * a
@@ -462,15 +463,15 @@ def read_market(strategy, bars, session, now_ts, *, break_atr=0.05, or_minutes=1
         r.signal = -1
     if r.signal:
         r.charge, r.ready_side = 1.0, r.signal
-        r.note = (f"Затваряне {_fmt(last.c)} {'над' if r.signal > 0 else 'под'} {r.level_name} ({_fmt(lvl)}) с "
-                  f"{abs(r.dist_atr):.2f} ATR: сигнал {'BUY' if r.signal > 0 else 'SELL'}.")
+        r.note = (f"A close {_fmt(last.c)} {'above' if r.signal > 0 else 'below'} {r.level_name} ({_fmt(lvl)}) by "
+                  f"{abs(r.dist_atr):.2f} ATR: signal {'BUY' if r.signal > 0 else 'SELL'}.")
         return r
     if last.c < lvl:
         r.ready_side, dist = 1, (up - last.c) / a
-        r.note = f"Цената е {abs(r.dist_atr):.2f} ATR под {r.level_name}. BUY при затваряне над {_fmt(up)}."
+        r.note = f"The price is {abs(r.dist_atr):.2f} ATR below {r.level_name}. BUY on a close above {_fmt(up)}."
     else:
         r.ready_side, dist = -1, (last.c - dn) / a
-        r.note = f"Цената е {abs(r.dist_atr):.2f} ATR над {r.level_name}. SELL при затваряне под {_fmt(dn)}."
+        r.note = f"The price is {abs(r.dist_atr):.2f} ATR above {r.level_name}. SELL on a close below {_fmt(dn)}."
     r.charge = _clamp(1 - dist / charge_span)
     return r
 
@@ -504,15 +505,15 @@ def setup_faded(reading, side, *, buffer_atr=0.25, bars_needed=3, ref=None) -> b
 def entry_window(strategy, session, now_ts, *, start_after_min=5, or_minutes=15, stop_before_close_min=30):
     """(can it enter now, reason). VWAP/EMA after 9:35, ORB after 9:45, until 30 min before the end."""
     if not session.trading:
-        return False, f"борсата е затворена ({session.holiday})" if session.holiday else "борсата е затворена"
+        return False, f"the exchange is closed ({session.holiday})" if session.holiday else "the exchange is closed"
     start = session.open_ts + 60 * (or_minutes if strategy == "orb" else start_after_min)
     end = session.close_ts - 60 * stop_before_close_min
     if now_ts < session.open_ts:
-        return False, "преди отварянето"
+        return False, "before the opening"
     if now_ts < start:
-        return False, f"влизам след {datetime.fromtimestamp(start, tz=timezone.utc).astimezone().strftime('%H:%M')}"
+        return False, f"entering after {datetime.fromtimestamp(start, tz=timezone.utc).astimezone().strftime('%H:%M')}"
     if now_ts >= end:
-        return False, "без нови сделки в последните 30 мин"
+        return False, "no new trades in the last 30 min"
     return True, ""
 
 

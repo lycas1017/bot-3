@@ -146,7 +146,7 @@ class FeedTests(unittest.TestCase):
         f = Feed369("XAUUSD", "XAGUSD", lambda count: ([], []))
         self.assertIsNone(f.update(self.p[:5], self.c[:5], START + 400))
         self.assertFalse(f.ready)
-        self.assertIn("историята", f.reason)
+        self.assertIn("the history", f.reason)
 
 
 class CityTests(unittest.TestCase):
@@ -208,7 +208,7 @@ class CityTests(unittest.TestCase):
         snap = self.snapshot()
         self.assertEqual((snap["strategy_short"], snap["mode"], snap["status"]), ("369", "sim", "in_trade"))
         self.assertIn("369 LO2: XAUUSD took LO1 low", p["why_in"])
-        self.assertNotRegex(p["why_in"] + snap["status_text"], "[а-яА-Я]")  # the city is in English
+        self.assertNotRegex(p["why_in"] + snap["status_text"], "[\u0430-\u044f\u0410-\u042f]")  # the city is in English
 
     def test_robot_and_backtest_take_the_same_trades(self):
         gold, silver = feeds(end=ts(DAY, 16, 30))

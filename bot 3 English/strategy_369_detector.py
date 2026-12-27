@@ -35,7 +35,7 @@ SESSIONS = (("asia", 0, 510, ()),
             ("london", 510, 780, ("LO1", "LO2", "LO3")),
             ("ny_am", 780, 1050, ("AM1", "AM2", "AM3")),
             ("ny_pm", 1050, 1320, ("PM1", "PM2", "PM3")))
-SESSION_NAMES = {"asia": "Азия", "london": "Лондон", "ny_am": "Ню Йорк сутрин", "ny_pm": "Ню Йорк следобед"}
+SESSION_NAMES = {"asia": "Asia", "london": "London", "ny_am": "New York morning", "ny_pm": "New York afternoon"}
 SESSION_MINUTES = {name: hi - lo for name, lo, hi, _cycles in SESSIONS}
 EXPECTED_MINUTES = {"90m": CYCLE_MINUTES, "previous_day": 1320, "previous_week": 5 * 1320}
 RANK = {"previous_week": 4, "previous_day": 3, "session": 2, "90m": 1}  # several taken: the highest one counts
@@ -114,10 +114,11 @@ class F369Signal:
     @property
     def text(self):
         word = "BUY" if self.side > 0 else "SELL"
-        return (f"369 {self.cycle}: {word}, взето ниво {self.poi_name} ({self.poi_level:g}), "
-                f"{'/'.join(self.context.smt_confirming_symbols)} не го потвърди, обръщане от {self.smr_level:g}, "
-                f"затваряне отвъд {self.csd_level:g}; цел {self.dol_name} ({self.target:g}), "
-                f"печалба към риск {self.reward_risk:.1f}")
+        return (f"369 {self.cycle}: {word}, took the level {self.poi_name} ({self.poi_level:g}), "
+                f"{'/'.join(self.context.smt_confirming_symbols)} did not confirm it, reversal from "
+                f"{self.smr_level:g}, "
+                f"a close beyond {self.csd_level:g}; target {self.dol_name} ({self.target:g}), "
+                f"reward to risk {self.reward_risk:.1f}")
 
 
 _places = {}
@@ -149,15 +150,15 @@ class Detector369:
     def __init__(self, symbol, comparators, settings=None):
         profile = get_369_profile(symbol)
         if profile is None:
-            raise ValueError(f"369 няма профил за {symbol}: сравнителният пазар не е определен")
+            raise ValueError(f"369 has no profile for {symbol}: the comparison market is not defined")
         relations = {c.symbol: c.relationship for c in profile.comparators}
         self.symbol, self.comparators = symbol, tuple(comparators)
         canon = {name: _canonical_symbol(name) for name in self.comparators}
         unknown = [name for name in self.comparators if canon[name] not in relations]
         missing = {c.symbol for c in profile.comparators if c.required} - set(canon.values())
         if unknown or missing:
-            raise ValueError(f"369 за {symbol}: непознат сравнителен пазар {unknown}" if unknown else
-                             f"369 за {symbol}: липсва сравнителният пазар {sorted(missing)}")
+            raise ValueError(f"369 for {symbol}: unknown comparison market {unknown}" if unknown else
+                             f"369 for {symbol}: the comparison market {sorted(missing)} is missing")
         self.profile = profile
         self.settings = settings or F369Settings()
         self.inverse = {name: relations[canon[name]] == "inverse" for name in self.comparators}
@@ -241,11 +242,11 @@ class Detector369:
         if own is None or own[2] < need:
             return
         others = {name: r for name, r in ranges.items() if name != self.symbol and r[2] >= need}
-        label = {"90m": key[-1], "session": SESSION_NAMES.get(key[-1]), "previous_day": "вчера",
-                 "previous_week": "миналата седмица"}[kind]
+        label = {"90m": key[-1], "session": SESSION_NAMES.get(key[-1]), "previous_day": "yesterday",
+                 "previous_week": "last week"}[kind]
         for top in (True, False):
             levels = {name: r[0 if top != self.inverse[name] else 1] for name, r in others.items()}
-            self.pools.append(Pool(kind, f"{label} {'връх' if top else 'дъно'}", top, own[0 if top else 1], levels))
+            self.pools.append(Pool(kind, f"{label} {'high' if top else 'low'}", top, own[0 if top else 1], levels))
 
     def _add(self, name, bar):
         for key, ranges in self._periods.values():
@@ -293,15 +294,15 @@ class Detector369:
             return
         for name in self.comparators:
             if bar.t - self._seen.get(name, -10**12) > self.settings.max_skew_seconds:
-                self.last_reason = f"SMT: няма пресни свещи на {name}"
+                self.last_reason = f"SMT: there are no fresh bars of {name}"
                 return
         for pool in sorted(swept, key=lambda p: RANK[p.kind], reverse=True):
             if any(name not in pool.levels for name in self.comparators):
-                self.last_reason = f"SMT: няма съответно ниво ({pool.name}) за {'/'.join(self.comparators)}"
+                self.last_reason = f"SMT: there is no matching level ({pool.name}) for {'/'.join(self.comparators)}"
                 continue
             failed = tuple(name for name in self.comparators if name not in pool.comp_taken)
             if not failed:
-                self.last_reason = f"SMT: и сравнителният пазар взе {pool.name}"
+                self.last_reason = f"SMT: the comparison market took {pool.name} too"
                 continue
             self.setups[side] = _Setup(side, pool, place.day, place.cycle, bar.t, failed,
                                        bar.l if side > 0 else bar.h, bar.t, self._index, self._run_start(side))
@@ -309,7 +310,7 @@ class Detector369:
         if len(self.setups) == 2:  # divergence at both the highs and the lows: no direction until the end of the cycle
             self.setups.clear()
             self._chop = (place.day, place.cycle)
-            self.last_reason = f"SMT и в двете посоки в {place.cycle}: без посока до края на цикъла"
+            self.last_reason = f"SMT in both directions in {place.cycle}: no direction until the end of the cycle"
 
     def _run_start(self, side):
         """The open of the first of the consecutive bars in the direction of the move that reached the extreme."""
@@ -329,22 +330,22 @@ class Detector369:
         if s is None:
             return None
         if (place.day, place.cycle) != (s.day, s.cycle):
-            return self._cancel(side, f"CSD: цикълът {s.cycle} свърши без потвърждение")
+            return self._cancel(side, f"CSD: the cycle {s.cycle} ended without a confirmation")
         if all(name in s.pool.comp_taken for name in s.failed):
-            return self._cancel(side, f"SMT отпадна: и {'/'.join(s.failed)} взе {s.pool.name}")
+            return self._cancel(side, f"SMT is gone: {'/'.join(s.failed)} took {s.pool.name} too")
         edge = bar.l if side > 0 else bar.h
         if (s.extreme - edge) * side > 0:  # a new low (high): the reversal moves
             s.extreme, s.extreme_time, s.extreme_index, s.key = edge, bar.t, self._index, self._run_start(side)
         if self._index - s.extreme_index < cfg.pivot_bars or self._atr is None:
             return None
         if s.key is None:
-            self.last_reason = "CSD: движението няма ясно начало"
+            self.last_reason = "CSD: the move has no clear beginning"
             return None
         if (bar.c - s.key) * side <= 0:
-            self.last_reason = f"CSD: чака затваряне отвъд {s.key:g}"
+            self.last_reason = f"CSD: waiting for a close beyond {s.key:g}"
             return None
         if (bar.c - s.extreme) * side < cfg.displacement_atr * self._atr:
-            self.last_reason = "CSD: връщането е слабо"
+            self.last_reason = "CSD: the return is weak"
             return None
         del self.setups[side]
         return self._signal(s, bar)
@@ -358,12 +359,12 @@ class Detector369:
         stop = s.extreme - side * cfg.stop_buffer_atr * self._atr
         ahead = [p for p in self.pools if p.taken is None and p.top == (side > 0) and (p.level - entry) * side > 0]
         if not ahead:
-            self.last_reason = "DOL: няма нетрогнато ниво в посоката на сделката"
+            self.last_reason = "DOL: there is no untouched level in the direction of the trade"
             return None
         dol = min(ahead, key=lambda p: abs(p.level - entry))
         ratio = abs(dol.level - entry) / abs(entry - stop)
         if ratio < cfg.min_reward_risk:
-            self.last_reason = f"DOL: {dol.name} е твърде близо (печалба към риск {ratio:.2f})"
+            self.last_reason = f"DOL: {dol.name} is too close (reward to risk {ratio:.2f})"
             return None
         failed = tuple(name for name in s.failed if name not in s.pool.comp_taken)
         csd_time = bar.t + BAR_SECONDS
@@ -418,7 +419,7 @@ class Feed369:
 
     @property
     def reason(self):
-        return self.detector.last_reason if self.detector else "загрявам: чакам историята от MT5"
+        return self.detector.last_reason if self.detector else "warming up: waiting for the history from MT5"
 
     def update(self, bars, other, now, clock_offset=0) -> Optional[F369Signal]:
         """bars, other: the last closed bars of the two markets. Returns the signal from the new bars, if any."""

@@ -18,12 +18,12 @@ REQUIREMENTS = os.path.join(os.path.dirname(os.path.abspath(__file__)), "require
 def main():
     print(f"Python: {sys.executable} ({sys.version.split()[0]})")
     cmd = [sys.executable, "-m", "pip", "install", "-r", REQUIREMENTS]
-    print("Пускам:", " ".join(cmd), flush=True)
+    print("Running:", " ".join(cmd), flush=True)
     code = subprocess.call(cmd)
     if code == 0:
-        print("\nГотово: пакетите са инсталирани. Следваща стъпка: python train_model.py")
+        print("\nDone: the packages are installed. Next step: python train_model.py")
     else:
-        print(f"\npip завърши с грешка (код {code}) - виж съобщението по-горе.")
+        print(f"\npip finished with an error (code {code}) - see the message above.")
     sys.exit(code)
 
 

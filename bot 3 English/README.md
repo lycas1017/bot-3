@@ -1,12 +1,27 @@
 # AI Trading Bot - MetaTrader 5 + Python (ML signals)
 
-> **About this folder.** This is the English version of the code: the comments, descriptions and documentation are in
-> English. The program itself (buttons, shortcuts, messages, logs, reports) stays in Bulgarian. Where this README names
-> something you have to find on the screen, it gives the Bulgarian text with the English meaning in brackets.
+> **About this version.** The whole program is in English: the code, the messages, the logs, the CSV files, the
+> shortcuts and the documentation. Only the menu on the phone is in Bulgarian, and its texts are in a separate file,
+> [`menu_bg.json`](menu_bg.json) (English text: Bulgarian text). This README uses the English names of the buttons.
+> Short guides: [`docs/`](docs/README.md).
 
 An automated bot that trades on an **ML model** (Random Forest) trained on
 technical indicators (RSI, MACD, EMA, Bollinger Bands, ATR, Stochastic, ADX), not
 on martingale/grid increases of losing positions.
+
+## Changes on 27 Dec 2026: the English version
+
+1. **No Cyrillic in the code.** Messages, logs, errors, CSV columns and shortcut names are in English. The trading
+   rules, the settings and the numbers are the same as in the Bulgarian version.
+2. **The menu stays in Bulgarian** (`menu_text.py`, `menu_bg.json`): the phone panel, the page with the QR code and what
+   the bot reports in the panel. The log and the files stay in English.
+3. **Moving from the Bulgarian version** (`take_over.py`): `python install_bot.py` in this folder finds the older copy by its
+   shortcuts, compares `config.py`, copies the settings and the `logs` folder, stops the older bot and starts this one.
+   After that only this version starts: with Windows, from the shortcuts and from the daily restart.
+4. **Files of the Bulgarian version still work**: the order journal and the spread files with Bulgarian column names are
+   read, and its simulated trades in `city_trades.csv` still count as simulated.
+5. The compiled expert `AI_Forest_EA.ex5` is not here, because it was made from the Bulgarian source:
+   `python install_ea.py` compiles the English one.
 
 ## Changes on 24 Dec 2026: strategy 369, an honest backtest and fixes
 
@@ -146,12 +161,13 @@ The default value is `"XAUUSD"`.
 Run `python install_bot.py` once (or the Run button in VS Code). It:
 1. Checks the packages, `model.pkl` and `accounts.toml`.
 2. Creates `start_bot.cmd` and `stop_bot.cmd` in the bot's folder, and on the desktop
-   **"AI Forest - старт"** (start) and **"AI Forest - стоп"** (stop).
+   **"AI Forest - start"** and **"AI Forest - stop"** (in another folder with `--shortcuts "FOLDER"`).
 3. Adds the bot to the Windows automatic start: it starts by itself when you log in to your
    profile (for example after a Windows Update restart).
 4. Stops a bot that is already running (for example in VS Code) and starts it in its own window,
    **"AI Forest bot"**. Do not close that window (you can minimise it): closing it
    stops the bot. Report: `logs/install_bot.log`.
+5. If the Bulgarian version is installed on the computer, takes over from it (see below).
 
 The trading mode does not change: `DRY_RUN` and `accounts.toml` stay as they are.
 
@@ -161,10 +177,22 @@ The trading mode does not change: `DRY_RUN` and `accounts.toml` stay as they are
   with the lid open.
 - Only one bot from the folder runs at a time (`sync_bot.py` or `live_bot.py`): a second one
   refuses to start while the first one is still running.
-- To stop: "AI Forest - стоп" (stop) on the desktop (or `stop_bot.cmd`): it creates the `STOP` file
+- To stop: "AI Forest - stop" on the desktop (or `stop_bot.cmd`): it creates the `STOP` file
   and waits for the bot to finish. The open positions stay.
 - Removing the automatic start and the files on the desktop: `python install_bot.py --uninstall`
   (or Task Manager -> Startup apps).
+
+**Moving from the Bulgarian version.** Put this folder next to the old one and run `python install_bot.py` in it:
+- it compares `config.py` in the two folders. If a setting differs (for example `DRY_RUN`), it says which one and stops,
+  without touching the old bot;
+- it copies `.env`, `accounts.toml`, `model.pkl` and the phone key, so the address on the phone stays the same;
+- it stops the old bot (the open positions stay) and copies its `logs` folder: the peak of the emergency brake, the
+  daily limits and the trades go on from where they were;
+- it removes the Bulgarian shortcuts, moves the automatic start and the daily restart here, and starts this version.
+
+The old folder is not deleted. To go back, run `install_bot.py` in it. If the old version is not found by its shortcuts:
+`python install_bot.py --old "FOLDER"`. Two copies must never run at the same time: the "one bot at a time" protection
+works within a folder, so together they could open double trades in the same account.
 
 ## The bot on the phone (`phone_app.py`)
 
@@ -175,13 +203,17 @@ works on the computer, and the phone shows and controls it:
 - the accounts: balance, equity, floating profit, today's result against the daily
   limit and the open positions (the bot's and the manual ones);
 - the last events from the log;
-- the buttons "Спри бота" (stop the bot) and "Пусни бота" (start the bot).
+- the buttons "Stop the bot" and "Start the bot".
 
 The phone **cannot** send an order, change `DRY_RUN` or allow a real account:
 that is done only on the computer. A real account trades only after YES, typed in the bot's
-window on the computer. While the bot waits for this YES, the phone shows "Чака потвърждение
-на компютъра" (waiting for confirmation on the computer). A bot started from the phone does not ask
-(nobody is at the computer): the real accounts then only watch, and the demo accounts work normally.
+window on the computer. While the bot waits for this YES, the phone shows "Waiting for a confirmation
+on the computer". A bot started from the phone does not ask (nobody is at the computer): the real
+accounts then only watch, and the demo accounts work normally.
+
+The panel is in Bulgarian. To change a word in it, change the Bulgarian text in `menu_bg.json` and restart the
+bot: "menu" has the texts of the pages, "messages" what the bot reports ({1}, {2}... are the parts that change).
+A text that is not in the file is shown in English.
 
 The phone also shows why the bot did not start (for example `model.pkl` is missing or there is an error
 in `accounts.toml`). The bot's window on the computer closes by itself on a normal stop,
@@ -193,20 +225,19 @@ Everywhere, with a permanent address (recommended, once):
 2. On the phone: **Tailscale** from the App Store / Google Play, log in with the **same profile** and allow the VPN.
    It stays on by itself (on iPhone VPN On Demand keeps it on; on Android you can make it
    "Always-on VPN" in the VPN settings).
-3. **"AI Forest - телефон"** (phone) on the desktop opens a page with QR codes. Scan the code
-   **"Навсякъде"** (everywhere) and press the link. The address is the computer's name in Tailscale (for example
+3. **"AI Forest - phone"** on the desktop opens a page with QR codes. Scan the code
+   **"Everywhere"** and press the link. The address is the computer's name in Tailscale (for example
    `http://my-computer.tailXXXX.ts.net:8765/...`): it works over the home Wi-Fi, mobile data
    or any other network and does not change, even if the router gives the computer another IP. The server
    checks Tailscale every minute, so you do not have to restart anything.
 4. Put the page on the home screen and it will open like an app: iPhone (Safari):
    the share button, then "Add to Home Screen"; Android (Chrome): the menu with the
    three dots, then "Add to Home screen". If you used the home address before that,
-   the app itself will offer to switch to the permanent one (the button "Отвори постоянния адрес",
-   open the permanent address).
+   the app itself will offer to switch to the permanent one (the button "Open the permanent address").
 
-Without Tailscale it works only at home: the phone on the same Wi-Fi network and the code "Само у дома"
-(only at home). This address contains the computer's IP in the home network and changes if the router gives it
-another one. Then open "AI Forest - телефон" (phone) again for a new code.
+Without Tailscale it works only at home: the phone on the same Wi-Fi network and the code "Only at home".
+This address contains the computer's IP in the home network and changes if the router gives it
+another one. Then open "AI Forest - phone" again for a new code.
 
 `install_bot.py`, `phone_app.py --link` and `--check` say whether Tailscale is working, what the
 permanent address is and whether your phone is already in Tailscale.
@@ -262,7 +293,7 @@ python strategy_backtest.py                        (the AI bot and 369)
 python strategy_backtest.py --only 369 --sensitivity
 python strategy_backtest.py --slippage 5 --commission 7 --delay 1     (harsher conditions)
 ```
-If you arrive at "няма доказано предимство" (no proven edge), believe it: it means that random entries would give a
+If you arrive at "no proven edge", believe it: it means that random entries would give a
 similar result.
 
 Only the ML model, simpler:
@@ -330,7 +361,7 @@ python sync_bot.py --check    # only checks accounts.toml
    wait for each other when ordering in the same account (a lock in `logs/`), two terminals with the
    same account do not get the signal twice, and a second signal within 45 min of a trade is skipped.
 4. Log: `logs/sync_bot.log`, every line has the account's name.
-5. To stop: "AI Forest - стоп" (stop) on the desktop, Ctrl+C or an empty file `STOP` in the bot's
+5. To stop: "AI Forest - stop" on the desktop, Ctrl+C or an empty file `STOP` in the bot's
    folder. The file stays until you start a bot again (then it is deleted automatically).
 
 `DRY_RUN = True` in `config.py` is the main switch: then no account sends
@@ -361,8 +392,8 @@ python install_ea.py --all    # in all terminals from accounts.toml
    **XAUUSD H1** chart -> OK. By default it sends orders to the demo account
    (`InpDryRun = false`); real accounts stay blocked (`InpAllowRealAccount = false`).
 3. At start the EA calculates the signal for the last 100 bars. Run
-   `python check_ea.py`: it compares them with the Python bot and writes "СЪВПАДАТ" (they match) or "има РАЗЛИКИ"
-   (there are differences). Without dragging by hand: `python start_ea.py` stops the bots (the STOP file), closes MT5
+   `python check_ea.py`: it compares them with the Python bot and writes that they MATCH or that there are
+   DIFFERENCES. Without dragging by hand: `python start_ea.py` stops the bots (the STOP file), closes MT5
    normally, starts it again with the EA on XAUUSD H1 and runs the check by itself. Placed this way,
    the EA stays until MT5 closes (MT5 does not remember this chart); to keep it for good, drag it
    once by hand. Then start `sync_bot.py` again.
@@ -381,7 +412,7 @@ channels usually do not publish. It is turned on with the channel's name in `con
 TELEGRAM_CHANNEL = "https://t.me/channel_name"   # "" = off
 ```
 
-and a restart of the bot ("AI Forest - стоп" (stop), then "AI Forest - старт" (start)). The bot reads
+and a restart of the bot ("AI Forest - stop", then "AI Forest - start"). The bot reads
 the public page `t.me/s/<channel>` every 20 seconds: no Telegram login and no passwords.
 In the bot's window the copier's lines are marked `[tg]`.
 
@@ -428,10 +459,10 @@ the most expensive moments. Open positions are not touched: the checks apply onl
   bid/ask and the spread at the moment of the order, the requested and the received price, the slippage in points
   (+ = worse for us), SL/TP, how many seconds after the bar's close the order was sent and in
   how many milliseconds the broker filled it. The trades copied from Telegram go here too
-  (`източник = telegram` (source), the entry from the post against the received price). The checks above apply only
+  (`source = telegram`, the entry from the post against the received price). The checks above apply only
   to the model's signals, so that the channel is seen as it is. If the file is open in Excel,
   the rows wait in memory and are written as soon as you close it.
-- **A report on the phone**: the card "Разходи за 7 дни" (costs for 7 days) under the account. The trades, the result and
+- **A report on the phone**: the card "Costs for 7 days" under the account. The trades, the result and
   roughly what it would be without the costs, the costs by kind and the biggest leak, the refused
   orders, the skipped signals by reason, how fast the orders are sent, the spread by hour
   (orange = around rollover) and the last 5 trades. It is refreshed every 10 minutes
@@ -498,7 +529,7 @@ the bot checks them with Alpaca and saves them to `.env`) or by hand in `.env`:
 refuses to trade options. Without keys the QQQ/SPY/IWM prices come from Yahoo, and the options are valued
 by Black-Scholes (approximately).
 
-**The 3D city**: on the phone the "Град" (city) button at the top right; on the computer "AI Forest - град" (city) on the
+**The 3D city**: on the phone the "City" button at the top right; on the computer "AI Forest - city" on the
 desktop. Every robot is a tower: it grows with the profit towards the goal, a beam above it = an open trade (green BUY/call,
 red SELL/put), the crown glows brighter the closer the signal is. In the centre is the Vault
 (the total profit today), at the top the stock exchange clock (New York and local), on the left the ranking, at the bottom
@@ -558,8 +589,10 @@ trailing stop; the exact differences and assumptions are in [`PUBLIC_BREAKOUT_PA
 | `start_ea.py`       | Restarts MT5 with the EA on XAUUSD H1 and checks its signals      |
 | `add_terminal.py`   | One more MT5 (a copy) for another account + an entry in `accounts.toml` |
 | `install_bot.py`    | Installs the bot: start/stop on the desktop, automatic start, restart |
+| `take_over.py`      | Moves the computer from the older Bulgarian version to this one   |
 | `stop_bot.py`       | Stops the bot calmly (the STOP file) and waits for it to finish   |
 | `phone_app.py`      | The bot on the phone: web server, the phone page, the QR code     |
+| `menu_text.py`, `menu_bg.json` | The menu on the phone in Bulgarian: the only file with Bulgarian texts |
 | `phone_status.py`   | `logs/status.json`: what the phone sees (written by `sync_bot.py`) |
 | `city_bot.py`       | The city: the scalper robots (MT5 demo + options in Alpaca paper) |
 | `scalp_strategies.py` | NYSE calendar, the sessions (369 too), VWAP / EMA / ORB, option valuation |
@@ -593,7 +626,7 @@ decision and your risk.
 
 ## Common problems
 
-(The messages are quoted as the program shows them, with the meaning in brackets.)
+(The messages are quoted as they are in the log. The phone shows them in Bulgarian.)
 
 - **`ModuleNotFoundError`**: run `pip install -r requirements.txt`.
 - **"DLL load failed ... An Application Control policy has blocked this file"**: Windows Smart App
@@ -601,19 +634,19 @@ decision and your risk.
   `python check_packages.py` to see which files are blocked. Often a second start works;
   if not, try an older version of the package (e.g. `pip install scikit-learn==1.8.0`). Turning off
   Smart App Control (Windows Security -> App & browser control) is your decision: it lowers the protection.
-- **"MT5 initialize() неуспешен (-6): Terminal: Authorization failed"** (failed): MT5 cannot log in to the
+- **"MT5 initialize() failed (-6): Terminal: Authorization failed"**: MT5 cannot log in to the
   account. File -> Login to Trade Account; if the demo account has expired: File -> Open an Account.
-- **"MetaTrader 5 е отворен, но НЕ е свързан със сървъра"** (open but NOT connected to the server): MT5 has no
+- **"MetaTrader 5 is open, but it is NOT connected to the broker's server"**: MT5 has no
   connection (bottom right). Without it the bot would work with old data, so it stops. The reason is in MT5, tab Journal.
 - **"Unsupported filling mode" (10030)**: the bot now chooses FOK/IOC by itself according to
   the broker. If it still appears, check in the symbol's Specification which mode it supports.
-- **"MT5_PATH в .env сочи към несъществуващ файл"** (points to a file that does not exist): correct the path to
+- **"The path to MT5 points to a file that does not exist"**: correct the path to
   `terminal64.exe` or put a `#` in front of the line, so that the bot attaches to the open MT5.
-- **"Символ ... не може да се избере"** (the symbol cannot be selected): check the exact name in Market Watch (see
+- **"The symbol ... cannot be selected"**: check the exact name in Market Watch (see
   above) and put it in `config.SYMBOL`.
-- **`MT5 initialize() неуспешен`** (failed): make sure that the MT5 terminal is open and has been
+- **`MT5 initialize() failed`**: make sure that the MT5 terminal is open and has been
   logged in by hand at least once; check the details in `.env`.
-- **"model.pkl не пасва на config.py"** (does not match): you changed the symbol, the timeframe or
+- **"model.pkl does not match config.py"**: you changed the symbol, the timeframe or
   the indicators after the training; run `python train_model.py` again.
 - **A backtest with 0 or few trades**: backtest.py says the reason. Do not lower
   `PROB_THRESHOLD` just so that it "trades": more trades do not mean profit.
@@ -742,7 +775,7 @@ Tested before uploading (21 Nov 2026), with simulated accounts and real historic
 - `account_worker.py` records the spread every 5 s and sends the report together with the balance to the phone;
   `live_bot.py` records the spread and the report too (without the phone).
 - `signal_copier.py`: the trades from Telegram go into the order journal.
-- `phone_app.py`: the card "Разходи за 7 дни" (costs for 7 days). `sync_bot.py` restarts the phone server if
+- `phone_app.py`: the card "Costs for 7 days". `sync_bot.py` restarts the phone server if
   its code was updated after it was started, and writes in the log which cost checks are on.
 - `tests/`: an artificial MetaTrader5 and 63 tests (the checks; rollover for every hour from 2024 to 2030
   against the time zone database; the spread; the journal; the report; the account with orders, a refusal with
@@ -761,9 +794,9 @@ Tested before uploading (21 Nov 2026), with simulated accounts and real historic
 - `sync_bot.py` starts the city in a separate process without a window and stops it together with the AI bot.
 - `risk_manager.py`: the city's (and Telegram's) positions do not stop the AI signals (`other_bot_magics`).
 - `account_worker.py`: the positions on the phone carry the magic (which bot opened them).
-- `phone_app.py`: the "Град" (city) button, the page `/<key>/city`, `/api/city`, pausing a robot,
+- `phone_app.py`: the "City" button, the page `/<key>/city`, `/api/city`, pausing a robot,
   keys for Alpaca (a check and saving to `.env`), `python phone_app.py --city`.
-- `install_bot.py`: "AI Forest - град" (city) on the desktop (`city.cmd`).
+- `install_bot.py`: "AI Forest - city" on the desktop (`city.cmd`).
 - `tests/`: 36 new tests (NYSE calendar with holidays and early closes, indicators, signals,
   options; a whole simulated day with a fake MT5 and a fake Alpaca: orders, goals, limits, closing at the end,
   a restart; without keys through Yahoo; Algo Trading off; the 3D page in Chrome on a computer and
@@ -779,14 +812,14 @@ Tested before uploading (21 Nov 2026), with simulated accounts and real historic
 - After an outage (computer asleep/off) a simulated position is closed by the 1-min bars
   where the robot would have closed it, not at the price on waking up. The old trades of that kind
   (on 27 Nov after 17:40) are recalculated once at start; in `city_trades.csv` the reason
-  ends with "(по свещите след прекъсване)" (by the bars after an outage).
+  ends with "(from the bars after an outage)".
 - The 3D city: a blue neon night, towers with labels (watching / charging ▲ CALL 84% / earned),
   a beam while building up and a "shot" on entry, a wave + a PROFIT LOCKED / STOPPED OUT sign on exit,
   the Vault (THE VAULT, tap = the day's payroll with Replay), screens with the 1-min charts
   (VWAP, EMA50, the trades; tap = a large chart), tiles with the result by day and a feed
   of the trades. Tapping a tower = you go inside: the robot at the desk, SIGNAL SCANNER, the thoughts,
   a 1-MIN chart, EARNED, WORKER HEATMAP, LEADERBOARD, the market. The signs in the city are in English
-  as in the clip; the log and the CSV stay in Bulgarian.
+  as in the clip.
 - `phone_app.py`: `/api/city/markets` (the charts, once a minute from `logs/city_markets.json`).
 - Tests: locked profit, one bar does not close, an outage (by the bars and waiting for the bars),
   repair of an old trade, the file with the charts, the room, the chart, the payroll and Replay in Chrome.
@@ -862,9 +895,9 @@ the bot and the city sleep too. The same happened on Friday: the charger was unp
 - **A daily restart** every day at 15:05 (DAILY_REFRESH_TIME in config.py, the task "AI Forest - daily
   refresh" in Task Scheduler): the bot, the city and the phone server start again, and Algo Trading
   in MT5 is turned on if it is off. If the computer was asleep at 15:05, the restart happens as soon as it
-  wakes up. If you stopped the bot yourself ("AI Forest - стоп" (stop) or from the phone), it does not start it. By hand:
+  wakes up. If you stopped the bot yourself ("AI Forest - stop" or from the phone), it does not start it. By hand:
   refresh_bot.cmd. Report: logs/install_bot.log.
-- To stop trading use "AI Forest - стоп" (stop) or the pause on the phone, not the button in MT5.
+- To stop trading use "AI Forest - stop" or the pause on the phone, not the button in MT5.
 
 ## Changes (3 Dec 2026): the original view of MT5
 
@@ -900,7 +933,7 @@ the bot and the city sleep too. The same happened on Friday: the charger was unp
   shows when it went off and when it was turned on. Never with a real account or in DRY RUN.
 - Settings in config.py: MT5_KEEP_ALGO_ON (False = only once at start, as before),
   MT5_ALGO_GRACE_SECONDS, MT5_ALGO_COOLDOWN_MINUTES, MT5_ALGO_MAX_RESTARTS_PER_DAY.
-- **To stop trading**, use "AI Forest - стоп" (stop) or the pause on the phone: the bot now turns
+- **To stop trading**, use "AI Forest - stop" or the pause on the phone: the bot now turns
   the button in MT5 back on.
 - NAS100 VWAP and US500 ORB go on simulating: on MetaQuotes-Demo all indexes (USTEC,
   US500, US30, US2000 and their mini versions), as well as QQQ and SPY, have trading disabled
@@ -1079,8 +1112,8 @@ the Asian hours too: from the Tokyo open (09:00 there, 02:00 in Sofia) to the Ho
   direction at once (the AI bot and Telegram count too), and never against an open trade: on
   3 Dec GOLD VWAP and GOLD TREND were in a SELL on gold while the AI bot was in a BUY.
 - An emergency brake (BRAKE_DRAWDOWN_PERCENT = 10): if the account equity falls 10% below its highest
-  value, all of the bots' trades are closed and there are no new ones until you press "Продължи
-  търговията" (continue trading) on the phone. It is recorded in logs/brake.json (the AI bot stops too).
+  value, all of the bots' trades are closed and there are no new ones until you press "Continue
+  trading" on the phone. It is recorded in logs/brake.json (the AI bot stops too).
 - Battery below 12% without a charger: the options are closed (they have no stop at the broker; that is how SPY stayed open
   over the weekend and expired on 7 Dec with -990 USD) and there are no new trades until the charger is plugged in.
 - Reports without Claude (bot_reports.py, notifier.py): in the morning at 08:00 (yesterday, the open trades, today's
@@ -1088,7 +1121,7 @@ the Asian hours too: from the Tokyo open (09:00 there, 02:00 in Sofia) to the Ho
   replay_expectations.json) and on Friday at 23:20 a weekly report (by robot, session and hour, Sharpe, maximum
   drawdown). A robot that lost money over the last 4 weeks (at least 20 trades, Sharpe below -0.5) is paused, as
   from the phone. The reports and warnings (brake, battery, MT5 not trading for over 10 min, the computer was
-  turned off) are on the phone, in the card "Отчети и известия" (reports and notifications); in Telegram, if you enter a
+  turned off) are on the phone, in the card "Reports and notifications"; in Telegram, if you enter a
   token from @BotFather there.
 - The daily restart is at 00:20 (DAILY_REFRESH_TIME), in gold's break, not at 15:05 in the middle of London.
   The task in Task Scheduler moves by itself at the next restart.

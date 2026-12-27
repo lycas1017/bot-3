@@ -19,6 +19,8 @@ import config  # noqa: E402
 import install_bot  # noqa: E402
 import mt5_autostart as ma  # noqa: E402
 
+CYRILLIC = "\u0411\u043e\u0442"  # a folder with a Cyrillic name, as people have on the desktop
+
 TERMINAL = r"C:\Program Files\MetaTrader 5\terminal64.exe"
 COMMON = ("[Common]\r\nLogin=100200300\r\nProxyEnable=0\r\n\r\n[Charts]\r\nProfileLast=Default\r\n\r\n"
           "[Experts]\r\nAllowLiveTrading=0\r\nAllowDllImport=0\r\nEnabled=0\r\nAccount=1\r\nProfile=1\r\n\r\n"
@@ -183,7 +185,7 @@ class Decisions(Base):
         w = ma.AlgoWatch(clock=lambda: 0.0, probe=lambda: 1 / 0)
         w.decide(True)
         w.decide(False)
-        self.assertIn("се изключи", w.note)  # the broken hint does not get in the guard's way
+        self.assertIn("was turned off", w.note)  # the broken hint does not get in the guard's way
 
 
 class Installer(Base):
@@ -205,7 +207,7 @@ class Installer(Base):
                 self.assertEqual(install_bot.refresh_time(), want, value)
 
     def test_task_xml(self):
-        text = install_bot.refresh_task_xml("15:05", r"C:\Py\pythonw.exe", r"C:\Users\user\Desktop\Бот\bot & co",
+        text = install_bot.refresh_task_xml("15:05", r"C:\Py\pythonw.exe", rf"C:\Users\user\Desktop\{CYRILLIC}\bot & co",
                                            user=r"HOME-PC\user", start_day=date(2026, 12, 2))
         for part in ("<StartBoundary>2026-12-02T15:05:00</StartBoundary>", "<DaysInterval>1</DaysInterval>",
                      "<StartWhenAvailable>true</StartWhenAvailable>",
@@ -213,7 +215,7 @@ class Installer(Base):
                      "<StopIfGoingOnBatteries>false</StopIfGoingOnBatteries>", "<LogonType>InteractiveToken</LogonType>",
                      r"<UserId>HOME-PC\user</UserId>", r"<Command>C:\Py\pythonw.exe</Command>",
                      "<Arguments>install_bot.py --refresh</Arguments>",
-                     r"<WorkingDirectory>C:\Users\user\Desktop\Бот\bot &amp; co</WorkingDirectory>"):
+                     rf"<WorkingDirectory>C:\Users\user\Desktop\{CYRILLIC}\bot &amp; co</WorkingDirectory>"):
             self.assertIn(part, text)
         from xml.dom import minidom
         doc = minidom.parseString(text.encode("utf-16"))  # valid XML

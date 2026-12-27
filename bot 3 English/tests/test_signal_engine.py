@@ -65,7 +65,7 @@ class BollingerDecisionTests(unittest.TestCase):
     def test_touch_without_confirmation_is_not_traded(self):
         d = se.decide(frame(last_low=90.0), settings(), Model(0.30, 0.40, 0.30), Scaler)
         self.assertIsNone(d.side)
-        self.assertIn("0 съвпадащи потвърждения", d.reason)
+        self.assertIn("0 matching confirmations", d.reason)
 
     def test_touch_with_a_confident_model_in_the_same_direction_is_traded(self):
         d = se.decide(frame(last_low=90.0), settings(), Model(0.1, 0.2, 0.7), Scaler)
@@ -90,7 +90,7 @@ class BollingerDecisionTests(unittest.TestCase):
     def test_missing_model_never_confirms(self):
         d = se.decide(frame(last_low=90.0), settings())
         self.assertIsNone(d.side)
-        self.assertIn("не е зареден", d.reason)
+        self.assertIn("is not loaded", d.reason)
 
     def test_error_in_the_model_does_not_stop_the_bot(self):
         with mock.patch.object(se, "compute_signal", side_effect=RuntimeError("broken model")):
@@ -116,7 +116,7 @@ class OtherStrategiesTests(unittest.TestCase):
 
 class SettingsTests(unittest.TestCase):
     def test_breakout_is_refused_as_a_confirmation(self):
-        with self.assertRaisesRegex(ValueError, "пробивът купува при нов връх"):
+        with self.assertRaisesRegex(ValueError, "the breakout buys at a new high"):
             settings(BOLLINGER_CONFIRMATION_STRATEGIES=("ml", "structure_breakout"))
 
     def test_impossible_or_unknown_settings_are_refused(self):

@@ -63,7 +63,7 @@ class Calendar(unittest.TestCase):
         self.assertEqual(c.next_open_ts, utc(2026, 11, 30, 14, 30))
         thanks = ss.market_clock(utc(2026, 11, 26, 15, 0))
         self.assertEqual(thanks.state, "closed")
-        self.assertIn("благодарността", thanks.today.holiday)
+        self.assertIn("Thanksgiving", thanks.today.holiday)
 
     def test_asia_session_tokyo_to_hong_kong(self):
         s = ss.asia_session(date(2026, 12, 4))                    # Friday
@@ -191,7 +191,7 @@ class Signals(unittest.TestCase):
         early = [b for b in bars if b.t <= sess.open_ts + 10 * 60]
         r = ss.read_market("orb", early, sess, early[-1].t + 61)
         self.assertEqual(r.signal, 0)
-        self.assertIn("формира", r.note)
+        self.assertIn("forming", r.note)
 
     def test_setup_faded_needs_several_bars(self):
         r = ss.Reading(atr=1.0, closes=[100.5, 99.6, 99.5, 99.4], levels=[100.0] * 4)
@@ -222,7 +222,7 @@ class Signals(unittest.TestCase):
     def test_closed_market(self):
         sess = ss.session_for(date(2026, 11, 28))
         r = ss.read_market("vwap", [], sess, utc(2026, 11, 28, 15, 0))
-        self.assertIn("затворена", r.note)
+        self.assertIn("closed", r.note)
 
 
 class Options(unittest.TestCase):

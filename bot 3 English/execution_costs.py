@@ -31,7 +31,7 @@ from datetime import time as dt_time
 COST_KINDS = ("spread", "slippage", "commission", "swap")
 SKIP_REASONS = ("rollover", "spread", "cost", "daily_cap", "lot", "news", "brake",  # 8 Dec: + news, brake
                 "weekend", "stops")  # 10 Dec: + Friday evening (the AI bot), stop too close to the price
-EXIT_NAMES = {4: "SL", 5: "TP", 6: "stop out", 0: "ръчно", 1: "ръчно", 2: "ръчно", 3: "бот"}
+EXIT_NAMES = {4: "SL", 5: "TP", 6: "stop out", 0: "by hand", 1: "by hand", 2: "by hand", 3: "bot"}
 
 
 def _f(v):
@@ -155,32 +155,37 @@ def check_entry(*, now_utc, spread_points, typical_points, cost_price, tp_dist, 
         start, end = rollover_window(now_utc, s["rollover_before"], s["rollover_after"])
         if start <= now_utc < end:
             return GuardResult(False, "rollover",
-                               f"около rollover (17:00 в Ню Йорк, {local_hhmm(start, tz)}-{local_hhmm(end, tz)} у нас) "
-                               f"спредът е широк, а златото спира за около час - без нова сделка до {local_hhmm(end, tz)}")
+                               f"around rollover (17:00 in New York, {local_hhmm(start, tz)}-{local_hhmm(end, tz)} "
+                               "local time) "
+                               "the spread is wide, and gold stops for about an hour - no new trade until "
+                               f"{local_hhmm(end, tz)}")
     if spread_points is not None:
         cap = float(s["max_spread_points"] or 0)
         if cap > 0 and spread_points > cap:
-            return GuardResult(False, "spread", f"спредът е {spread_points:.0f} т. (лимит {cap:.0f} т.) - пропускам сделката")
+            return GuardResult(False, "spread", f"the spread is {spread_points:.0f} pts (limit {cap:.0f} pts) - "
+                                                "skipping the trade")
         mult = float(s["max_spread_multiple"] or 0)
         if mult > 0 and typical_points and spread_points > mult * typical_points:
             return GuardResult(False, "spread",
-                               f"спредът е {spread_points:.0f} т., а обичайният е {typical_points:.0f} т. "
-                               f"(повече от {mult:g} пъти) - пропускам сделката")
+                               f"the spread is {spread_points:.0f} pts and the usual one is {typical_points:.0f} pts "
+                               f"(more than {mult:g} times) - skipping the trade")
     share_cap = float(s["max_cost_share"] or 0)
     if share_cap > 0 and cost_price is not None and tp_dist and tp_dist > 0:
         share = cost_price / tp_dist
         if share > share_cap:
-            return GuardResult(False, "cost", f"спредът и комисионата са {share:.0%} от целта (TP), лимитът е "
-                                              f"{share_cap:.0%} - пропускам сделката")
+            return GuardResult(False, "cost", f"the spread and the commission are {share:.0%} of the target (TP), the "
+                                              "limit is "
+                                              f"{share_cap:.0%} - skipping the trade")
     cap_trades = int(s["max_trades_per_day"] or 0)
     if cap_trades > 0 and trades_today >= cap_trades:
-        return GuardResult(False, "daily_cap", f"днес вече има {_deals(trades_today)} (лимит {cap_trades} на ден) - "
-                                               "без нови сделки до утре")
+        return GuardResult(False, "daily_cap", f"there are already {_deals(trades_today)} today (limit {cap_trades} "
+                                               "a day) - "
+                                               "no new trades until tomorrow")
     return GuardResult(True, "", "")
 
 
 def _deals(n) -> str:
-    return f"{n} сделка" if n == 1 else f"{n} сделки"
+    return f"{n} trade" if n == 1 else f"{n} trades"
 
 
 def guards_text(settings, now_utc, tz=None) -> str:
@@ -188,20 +193,31 @@ def guards_text(settings, now_utc, tz=None) -> str:
     s, parts = settings, []
     if s["rollover"]:
         start, end = rollover_window(now_utc, s["rollover_before"], s["rollover_after"])
-        parts.append(f"без нови сделки {local_hhmm(start, tz)}-{local_hhmm(end, tz)} (rollover)")
+        parts.append(f"no new trades {local_hhmm(start, tz)}-{local_hhmm(end, tz)} (rollover)")
     if float(s["max_spread_multiple"] or 0) > 0:
-        parts.append(f"спред над {float(s['max_spread_multiple']):g}× обичайния")
+        parts.append(f"spread above {float(s['max_spread_multiple']):g}x the usual one")
     if float(s["max_spread_points"] or 0) > 0:
-        parts.append(f"спред над {float(s['max_spread_points']):.0f} т.")
+        parts.append(f"spread above {float(s['max_spread_points']):.0f} pts")
     if float(s["max_cost_share"] or 0) > 0:
-        parts.append(f"разход над {float(s['max_cost_share']):.0%} от целта")
+        parts.append(f"cost above {float(s['max_cost_share']):.0%} of the target")
     if int(s["max_trades_per_day"] or 0) > 0:
-        parts.append(f"до {_deals(int(s['max_trades_per_day']))} на ден")
-    return ", ".join(parts) if parts else "изключени"
+        parts.append(f"up to {_deals(int(s['max_trades_per_day']))} a day")
+    return ", ".join(parts) if parts else "off"
+
+
+def csv_rows(f, columns):
+    """The rows of our CSV file as dicts. A file started by the older Bulgarian version has the same columns in the
+    same order and only its header is different, so the columns go by position, not by the names in the file."""
+    rows = csv.reader(f)
+    header = next(rows, None) or []
+    names = columns if len(header) == len(columns) else header
+    for row in rows:
+        if row:
+            yield dict(zip(names, row))
 
 
 # ---------- the spread every minute ----------
-SPREAD_COLUMNS = ["минута_брокер", "минута_utc", "bid", "ask", "спред_точки", "макс_спред_точки"]
+SPREAD_COLUMNS = ["broker_minute", "utc_minute", "bid", "ask", "spread_points", "max_spread_points"]
 
 
 class SpreadTracker:
@@ -277,7 +293,7 @@ class SpreadTracker:
         except OSError as e:
             self._write_errors += 1
             if self._write_errors == 1 and self.log is not None:
-                self.log.warning(f"Не мога да запиша спреда в {path}: {e}. Ботът продължава нормално.")
+                self.log.warning(f"Cannot write the spread to {path}: {e}. The bot goes on normally.")
 
     def _load(self, now):
         """The last days from the files (this month's and last month's), to have a usual spread right away."""
@@ -288,13 +304,13 @@ class SpreadTracker:
             path = self._path(month)
             try:
                 with open(path, newline="", encoding="utf-8-sig") as f:
-                    for r in csv.DictReader(f):
-                        srv = parse_server_dt((r.get("минута_брокер") or "") + ":00")
-                        last, top = _f(r.get("спред_точки")), _f(r.get("макс_спред_точки"))
+                    for r in csv_rows(f, SPREAD_COLUMNS):
+                        srv = parse_server_dt((r.get("broker_minute") or "") + ":00")
+                        last, top = _f(r.get("spread_points")), _f(r.get("max_spread_points"))
                         if srv is None or last is None:
                             continue
                         rows.append((srv, last, top if top is not None else last))
-                        utc = parse_server_dt((r.get("минута_utc") or "") + ":00")
+                        utc = parse_server_dt((r.get("utc_minute") or "") + ":00")
                         if utc is not None:
                             self.offset = srv - utc
             except OSError:
@@ -344,30 +360,30 @@ class SpreadTracker:
 
 # ---------- the order journal ----------
 JOURNAL_FIELDS = [
-    ("time", "време"),                          # the computer's clock
-    ("server_time", "време_брокер"),
-    ("login", "сметка"), ("server", "сървър"), ("symbol", "символ"),
-    ("source", "източник"),                     # ai | telegram
-    ("side", "посока"), ("volume", "лот"),
-    ("status", "статус"),                       # done | rejected | error | dry_run | skipped
-    ("reason", "причина"),                      # when skipped: rollover | spread | cost | daily_cap | lot
-    ("retcode", "код"),
-    ("signal", "сигнал"),                       # the bar (AI) or the post (Telegram)
-    ("signal_price", "цена_при_сигнала"),       # AI: the bar's close; Telegram: the entry in the post
+    ("time", "time"),                          # the computer's clock
+    ("server_time", "broker_time"),
+    ("login", "account"), ("server", "server"), ("symbol", "symbol"),
+    ("source", "source"),                     # ai | telegram
+    ("side", "direction"), ("volume", "lots"),
+    ("status", "status"),                       # done | rejected | error | dry_run | skipped
+    ("reason", "reason"),                      # when skipped: rollover | spread | cost | daily_cap | lot
+    ("retcode", "code"),
+    ("signal", "signal"),                       # the bar (AI) or the post (Telegram)
+    ("signal_price", "price_at_signal"),       # AI: the bar's close; Telegram: the entry in the post
     ("bid", "bid"), ("ask", "ask"),
-    ("spread_points", "спред_точки"),
-    ("typical_spread_points", "обичаен_спред_точки"),
-    ("requested", "поискана_цена"), ("filled", "получена_цена"),
-    ("slippage_points", "приплъзване_точки"),   # + = worse for us
+    ("spread_points", "spread_points"),
+    ("typical_spread_points", "usual_spread_points"),
+    ("requested", "requested_price"), ("filled", "filled_price"),
+    ("slippage_points", "slippage_points"),   # + = worse for us
     ("sl", "SL"), ("tp", "TP"),
-    ("close_to_send_s", "от_затваряне_до_поръчка_s"),
-    ("signal_to_send_ms", "от_сигнал_до_поръчка_ms"),
-    ("send_to_fill_ms", "от_поръчка_до_изпълнение_ms"),
-    ("order", "поръчка"), ("deal", "сделка"),
-    ("text", "подробности"),
+    ("close_to_send_s", "close_to_order_s"),
+    ("signal_to_send_ms", "signal_to_order_ms"),
+    ("send_to_fill_ms", "order_to_fill_ms"),
+    ("order", "order"), ("deal", "deal"),
+    ("text", "details"),
 ]
-_HEADER = [bg for _k, bg in JOURNAL_FIELDS]
-_KEY_BY_HEADER = {bg: k for k, bg in JOURNAL_FIELDS}
+_HEADER = [title for _k, title in JOURNAL_FIELDS]
+_KEY_BY_HEADER = {title: k for k, title in JOURNAL_FIELDS}
 
 
 class ExecutionJournal:
@@ -400,16 +416,16 @@ class ExecutionJournal:
                 if new:
                     w.writerow(_HEADER)
                 for row in self._pending:
-                    w.writerow([_cell(row.get(k)) for k, _bg in JOURNAL_FIELDS])
+                    w.writerow([_cell(row.get(k)) for k, _title in JOURNAL_FIELDS])
         except OSError as e:
             self._errors += 1
             del self._pending[:-self.MAX_PENDING]
             if self._errors == 1 and self.log is not None:
-                self.log.warning(f"Не мога да запиша в {self.path} ({e}). Отворен ли е в Excel? Редовете чакат "
-                                 "в паметта и ще се запишат, щом файлът се освободи. Ботът продължава нормално.")
+                self.log.warning(f"Cannot write to {self.path} ({e}). Is it open in Excel? The rows wait "
+                                 "in memory and will be written as soon as the file is free. The bot goes on normally.")
             return False
         if self._errors and self.log is not None:
-            self.log.info(f"Дневникът на поръчките отново се записва ({len(self._pending)} чакащи реда записани).")
+            self.log.info(f"The order journal is being written again ({len(self._pending)} waiting rows written).")
         self._pending.clear()
         self._errors = 0
         return True
@@ -419,8 +435,8 @@ class ExecutionJournal:
         out = []
         try:
             with open(self.path, newline="", encoding="utf-8-sig") as f:
-                for raw in csv.DictReader(f):
-                    row = {_KEY_BY_HEADER.get(k, k): v for k, v in raw.items() if k is not None}
+                for raw in csv_rows(f, _HEADER):
+                    row = {_KEY_BY_HEADER.get(k, k): v for k, v in raw.items()}
                     ts = parse_server_dt(row.get("server_time") or "")
                     row["_ts"] = ts
                     if since_server is not None and (ts is None or ts < since_server):
@@ -538,7 +554,7 @@ def summarize(deals, journal_rows, *, start, end, magics, point, money_per_price
         trades.append({
             "position": pid, "source": source, "side": "BUY" if is_buy else "SELL", "volume": round(vol_in, 2),
             "open_server": first.time, "close_server": last.time, "open_price": first.price, "close_price": last.price,
-            "exit": EXIT_NAMES.get(last.reason, "друго"), "profit": round(profit, 2), "net": round(net, 2),
+            "exit": EXIT_NAMES.get(last.reason, "other"), "profit": round(profit, 2), "net": round(net, 2),
             "before": round(before, 2), "spread": None if spread_cost is None else round(spread_cost, 2),
             "slippage": None if slip_cost is None else round(slip_cost, 2), "commission": round(commission, 2),
             "swap": round(swap, 2), "journal": row is not None,
@@ -641,13 +657,13 @@ def week_label(server_ts):
     return f"{y}-W{w:02d}"
 
 
-TRADE_CSV = [("open_server", "отворена_брокер"), ("close_server", "затворена_брокер"), ("source", "източник"),
-             ("side", "посока"), ("volume", "лот"), ("open_price", "вход"), ("close_price", "изход"),
-             ("exit", "изход_по"), ("profit", "печалба_mt5"), ("spread", "спред"), ("slippage", "приплъзване"),
-             ("commission", "комисиона"), ("swap", "суап"), ("net", "резултат"), ("before", "без_разходите"),
-             ("spread_points", "спред_точки"), ("slippage_points", "приплъзване_точки_вход"),
-             ("close_to_send_s", "от_затваряне_до_поръчка_s"), ("send_to_fill_ms", "от_поръчка_до_изпълнение_ms"),
-             ("position", "позиция")]
+TRADE_CSV = [("open_server", "opened_broker"), ("close_server", "closed_broker"), ("source", "source"),
+             ("side", "direction"), ("volume", "lots"), ("open_price", "entry"), ("close_price", "exit"),
+             ("exit", "exit_by"), ("profit", "profit_mt5"), ("spread", "spread"), ("slippage", "slippage"),
+             ("commission", "commission"), ("swap", "swap"), ("net", "result"), ("before", "without_costs"),
+             ("spread_points", "spread_points"), ("slippage_points", "entry_slippage_points"),
+             ("close_to_send_s", "close_to_order_s"), ("send_to_fill_ms", "order_to_fill_ms"),
+             ("position", "position")]
 
 
 def write_week_archive(folder, account_key, label, summary):
@@ -656,10 +672,10 @@ def write_week_archive(folder, account_key, label, summary):
     base = os.path.join(folder, f"costs_{account_key}_{label}")
     with open(base + ".csv", "w", newline="", encoding="utf-8-sig") as f:
         w = csv.writer(f)
-        w.writerow([bg for _k, bg in TRADE_CSV])
+        w.writerow([title for _k, title in TRADE_CSV])
         for t in summary.get("trades_list", ()):
             w.writerow([server_dt(t[k]).strftime("%Y-%m-%d %H:%M:%S") if k in ("open_server", "close_server")
-                        else _cell(t.get(k)) for k, _bg in TRADE_CSV])
+                        else _cell(t.get(k)) for k, _title in TRADE_CSV])
     with open(base + ".json", "w", encoding="utf-8") as f:
         json.dump(summary, f, ensure_ascii=False, indent=1, default=str)
     return base

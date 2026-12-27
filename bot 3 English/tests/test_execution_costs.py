@@ -82,7 +82,7 @@ class RolloverGuard(unittest.TestCase):
     def test_text_uses_local_time(self):
         r = self.check(utc(2026, 11, 27, 22, 30))
         self.assertIn("23:45-01:15", r.text)
-        self.assertIn("до 01:15", r.text)
+        self.assertIn("until 01:15", r.text)
 
     def test_summer(self):  # 15 July: Bulgaria UTC+3, New York UTC-4 -> rollover 21:00 UTC = 00:00 in Sofia
         self.assertFalse(self.check(utc(2026, 7, 15, 21, 30)).ok)
@@ -112,7 +112,7 @@ class EntryChecks(unittest.TestCase):
         self.assertTrue(self.check(spread_points=60, typical_points=20).ok)   # exactly 3x is still allowed
         r = self.check(spread_points=61, typical_points=20)
         self.assertEqual(r.reason, "spread")
-        self.assertIn("61 т.", r.text)
+        self.assertIn("61 pts", r.text)
 
     def test_spread_rule_waits_for_typical(self):
         self.assertTrue(self.check(spread_points=500, typical_points=None).ok)
@@ -143,8 +143,8 @@ class EntryChecks(unittest.TestCase):
     @unittest.skipIf(SOFIA is None, "no tzdata")
     def test_guards_text(self):
         text = ec.guards_text(dict(SETTINGS), utc(2026, 11, 27, 10), tz=SOFIA)
-        self.assertEqual(text, "без нови сделки 23:45-01:15 (rollover), спред над 3× обичайния, "
-                               "разход над 10% от целта, до 6 сделки на ден")
+        self.assertEqual(text, "no new trades 23:45-01:15 (rollover), spread above 3x the usual one, "
+                               "cost above 10% of the target, up to 6 trades a day")
 
 
 class Spread(unittest.TestCase):
@@ -172,9 +172,9 @@ class Spread(unittest.TestCase):
         self.assertEqual(len(tr.samples), 1)
         with open(self.fmt.replace("{month}", "2026-11"), encoding="utf-8-sig") as f:
             rows = list(csv.DictReader(f))
-        self.assertEqual(rows[0]["минута_брокер"], "2026-11-27 00:00")
-        self.assertEqual((rows[0]["спред_точки"], rows[0]["макс_спред_точки"]), ("20.0", "90.0"))
-        self.assertEqual(rows[0]["минута_utc"], "")   # the time zone is known after 5 fresh prices
+        self.assertEqual(rows[0]["broker_minute"], "2026-11-27 00:00")
+        self.assertEqual((rows[0]["spread_points"], rows[0]["max_spread_points"]), ("20.0", "90.0"))
+        self.assertEqual(rows[0]["utc_minute"], "")   # the time zone is known after 5 fresh prices
         self.assertEqual(tr.current(), 25.0)
 
     def test_no_new_quotes_no_rows(self):
@@ -247,7 +247,7 @@ class Journal(unittest.TestCase):
                 f.write("2026-11-27 10:00:09,2026-11-27 10:00")  # an unfinished row (another process is writing)
             with open(j.path, encoding="utf-8-sig") as f:
                 header = f.readline().strip().split(",")
-            self.assertEqual(header[:3], ["време", "време_брокер", "сметка"])
+            self.assertEqual(header[:3], ["time", "broker_time", "account"])
             rows = j.read()
             self.assertEqual(rows[0]["status"], "done")
             self.assertEqual(float(rows[0]["filled"]), 3600.45)
@@ -277,7 +277,7 @@ class JournalBusyFile(unittest.TestCase):
 
     def test_braces_in_folder_do_not_break_the_spread_file(self):
         with tempfile.TemporaryDirectory() as d:
-            folder = os.path.join(d, "Бот {копие}")
+            folder = os.path.join(d, "\u0411\u043e\u0442 {\u043a\u043e\u043f\u0438\u0435}")
             tr = ec.SpreadTracker(os.path.join(folder, "spread_x_{month}.csv"), 0.01, now=1795737600)
             for i in range(3):
                 tr.sample(tick(3600.0, 3600.3, 1795737600 + 60 * i))
@@ -317,7 +317,7 @@ class Summary(unittest.TestCase):
             {"status": "skipped", "reason": "rollover", "_ts": t + 20000},
             {"status": "skipped", "reason": "spread", "_ts": t + 20100},
             {"status": "skipped", "reason": "spread", "_ts": t - 99999},   # outside the window
-            {"status": "rejected", "text": "поръчката се провали (10027): AutoTrading disabled by client", "_ts": t + 100},
+            {"status": "rejected", "text": "the order failed (10027): AutoTrading disabled by client", "_ts": t + 100},
         ]
 
     def summary(self, **kw):
@@ -392,8 +392,8 @@ class Summary(unittest.TestCase):
             with open(base + ".csv", encoding="utf-8-sig") as f:
                 rows = list(csv.DictReader(f))
             self.assertEqual(len(rows), 3)
-            self.assertEqual(rows[0]["изход_по"], "TP")
-            self.assertEqual(rows[0]["отворена_брокер"], "2026-11-23 01:00:00")
+            self.assertEqual(rows[0]["exit_by"], "TP")
+            self.assertEqual(rows[0]["opened_broker"], "2026-11-23 01:00:00")
             self.assertTrue(os.path.exists(base + ".json"))
 
     def test_week_bounds(self):

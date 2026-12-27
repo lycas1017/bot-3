@@ -12,6 +12,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path[:0] = [os.path.join(HERE, "fake"), os.path.dirname(HERE)]
 
 import config
+import menu_text
 import phone_app
 
 
@@ -83,7 +84,7 @@ class CityResumeTests(unittest.TestCase):
         self.assertEqual(status["city_stop"]["mt5"], True)
         self.assertEqual(status["city_stop"]["max_loss_workers"], 1)
         self.assertIn("city/resume", phone_app.APP_HTML)
-        self.assertIn("Разреши отново City MT5", phone_app.APP_HTML)
+        self.assertIn(menu_text.T("Allow City MT5 again (demo)"), phone_app.APP_HTML)
 
 
 if __name__ == "__main__":

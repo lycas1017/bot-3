@@ -49,6 +49,7 @@ from urllib.parse import urlsplit
 import config
 from city_page import CITY_CSP, city_html
 from execution_costs import new_york_offset_hours
+from menu_text import T, fill, say
 from phone_status import read_status, write_json_atomic
 from trading_core import (NO_PROMPT_ENV, acquire_instance_lock, bot_running, pid_alive, power_status,
                           release_instance_lock, remove_pid, write_pid)
@@ -175,7 +176,7 @@ def tailscale_info():
                            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
         data = parse_json_object(r.stdout)
     except Exception as e:
-        log.warning(f"Не мога да прочета състоянието на Tailscale: {e}")
+        log.warning(f"Cannot read the state of Tailscale: {e}")
         return {"state": "unknown"}
     if not isinstance(data, dict):
         return {"state": "unknown"}
@@ -210,30 +211,31 @@ def stable_url(token, port, ts):
 
 
 def tailscale_lines(ts, port):
-    """The Tailscale report in Bulgarian (without the key)."""
+    """The Tailscale report (without the key)."""
     if ts is None:
-        return ["Tailscale: не е инсталиран. Без него телефонът вижда бота само в домашната Wi-Fi мрежа, а адресът "
-                "се сменя, ако рутерът даде друг IP на компютъра. За навсякъде: tailscale.com/download на "
-                "компютъра и Tailscale на телефона (App Store / Google Play), с един и същи профил."]
+        return ["Tailscale: not installed. Without it the phone sees the bot only in the home Wi-Fi network, and the "
+                "address changes if the router gives the computer another IP. For everywhere: tailscale.com/download "
+                "on the computer and Tailscale on the phone (App Store / Google Play), with one and the same profile."]
     state = ts.get("state")
     if state == "Running":
-        lines = [f"Tailscale: работи. Адрес навсякъде (Wi-Fi или мобилни данни, не се сменя): "
-                 f"{stable_url('<ключ>', port, ts)}"]
+        lines = [f"Tailscale: working. Address for everywhere (Wi-Fi or mobile data, it does not change): "
+                 f"{stable_url('<key>', port, ts)}"]
         phones = ts.get("phones") or []
         if phones:
-            lines.append("Телефон в Tailscale: " + ", ".join(
-                f"{p['name']} ({'на линия' if p['online'] else 'изключен'})" for p in phones) + ".")
+            lines.append("Phone in Tailscale: " + ", ".join(
+                f"{p['name']} ({'online' if p['online'] else 'off'})" for p in phones) + ".")
         else:
-            lines.append("В Tailscale профила още няма телефон: инсталирай Tailscale на телефона и влез със същия "
-                         "профил.")
+            lines.append("There is no phone in the Tailscale profile yet: install Tailscale on the phone and "
+                         "log in with the same profile.")
         return lines
     if state in ("NeedsLogin", "NeedsMachineAuth"):
-        return ["Tailscale е инсталиран, но не си влязъл в профила си: отвори Tailscale на компютъра и влез (Log in)."]
+        return ["Tailscale is installed, but you are not logged in to your profile: open Tailscale on the computer "
+                "and log in."]
     if state in ("Stopped", "NoState"):
-        return ["Tailscale е изключен на компютъра: включи го (иконата на Tailscale до часовника, Connect)."]
+        return ["Tailscale is off on the computer: turn it on (the Tailscale icon next to the clock, Connect)."]
     if state == "Starting":
-        return ["Tailscale на компютъра се свързва в момента. Опитай пак след малко."]
-    return [f"Tailscale: не мога да разбера състоянието му ({state})."]
+        return ["Tailscale on the computer is connecting right now. Try again in a moment."]
+    return [f"Tailscale: cannot tell its state ({state})."]
 
 
 # ---------- the icon (PNG without extra packages) ----------
@@ -279,22 +281,22 @@ def icon(size):
 
 
 MANIFEST = {
-    "name": "AI Forest бот", "short_name": "AI Forest", "start_url": "./", "scope": "./",
+    "name": T("AI Forest bot"), "short_name": "AI Forest", "start_url": "./", "scope": "./",
     "display": "standalone", "background_color": "#0a120e", "theme_color": "#0f3d24", "lang": "bg",
     "icons": [{"src": "icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any maskable"},
               {"src": "icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any maskable"}],
 }
 
-NOT_FOUND_HTML = """<!doctype html><html lang="bg"><head><meta charset="utf-8">
+NOT_FOUND_HTML = fill("""<!doctype html><html lang="bg"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1"><title>AI Forest</title></head>
 <body style="font:16px/1.5 -apple-system,Segoe UI,Roboto,sans-serif;padding:24px;max-width:520px;margin:auto">
-<h1 style="font-size:20px">Тази връзка не важи</h1>
-<p>Ако ключът е сменен, сканирай новия QR код: "AI Forest - телефон" на работния плот на компютъра.</p>
-</body></html>"""
+<h1 style="font-size:20px">@[This link is no longer valid]</h1>
+<p>@[If the key was changed, scan the new QR code: 'AI Forest - phone' on the desktop of the computer.]</p>
+</body></html>""")
 
 
 # ---------- the page on the phone ----------
-APP_HTML = r"""<!doctype html>
+APP_HTML = fill(r"""<!doctype html>
 <html lang="bg">
 <head>
 <meta charset="utf-8">
@@ -415,13 +417,13 @@ color:#22d3ee;text-decoration:none;font-weight:700;font-size:13px;letter-spacing
 <main>
 <header class="top">
   <div class="brand"><img src="icon-192.png" alt="" width="30" height="30"><span>AI Forest</span></div>
-  <a class="city-link" href="city">Град ▸</a>
-  <div class="conn" id="conn"><span class="dot"></span><span id="connText">свързване...</span></div>
+  <a class="city-link" href="city">@[City] ▸</a>
+  <div class="conn" id="conn"><span class="dot"></span><span id="connText">@[connecting...]</span></div>
 </header>
 <div id="offline" class="banner" role="alert" hidden></div>
 <div id="power" class="banner" role="status" hidden></div>
 <div id="move" class="banner move" hidden></div>
-<section class="card hero" id="hero" aria-live="polite"><div class="hero-row"><span class="big-dot"></span><h1>Зареждане...</h1></div></section>
+<section class="card hero" id="hero" aria-live="polite"><div class="hero-row"><span class="big-dot"></span><h1>@[Loading...]</h1></div></section>
 <section class="card" id="signal" hidden></section>
 <section class="card" id="forest" hidden></section>
 <div id="accounts"></div>
@@ -429,21 +431,21 @@ color:#22d3ee;text-decoration:none;font-weight:700;font-size:13px;letter-spacing
 <p class="foot" id="foot"></p>
 </main>
 <div class="bar">
-  <button type="button" id="btnStop" class="btn btn-stop" hidden>Спри бота</button>
-  <button type="button" id="btnStart" class="btn btn-start" hidden>Пусни бота</button>
-  <button type="button" id="btnWait" class="btn" disabled hidden>Изчакай...</button>
+  <button type="button" id="btnStop" class="btn btn-stop" hidden>@[Stop the bot]</button>
+  <button type="button" id="btnStart" class="btn btn-start" hidden>@[Start the bot]</button>
+  <button type="button" id="btnWait" class="btn" disabled hidden>@[Please wait...]</button>
 </div>
 <div id="toast" class="toast" role="status" hidden></div>
 <script nonce="__NONCE__">
 "use strict";
-const KIND = {demo: "демо", contest: "състезателна", real: "реална"};
+const KIND = {demo: "@[demo]", contest: "@[contest]", real: "@[real]"};
 const STATES = {
-  running: {title: "Ботът работи", tone: "ok"},
-  stopping: {title: "Ботът спира...", tone: "warn"},
-  starting: {title: "Ботът тръгва...", tone: "warn"},
-  waiting_yes: {title: "Чака потвърждение на компютъра", tone: "warn"},
-  stopped: {title: "Ботът е спрян", tone: "off"},
-  stale: {title: "Ботът не отговаря", tone: "bad"},
+  running: {title: "@[The bot is running]", tone: "ok"},
+  stopping: {title: "@[The bot is stopping...]", tone: "warn"},
+  starting: {title: "@[The bot is starting...]", tone: "warn"},
+  waiting_yes: {title: "@[Waiting for a confirmation on the computer]", tone: "warn"},
+  stopped: {title: "@[The bot is stopped]", tone: "off"},
+  stale: {title: "@[The bot is not answering]", tone: "bad"},
 };
 const EVENTS_SHORT = 8;
 const STALE_MS = 20000;
@@ -467,10 +469,10 @@ function now() { return data ? data.server_time + (Date.now() - data._received) 
 function ago(sec) {
   if (sec === null || sec === undefined || !isFinite(sec)) return "";
   sec = Math.max(0, Math.round(sec));
-  if (sec < 60) return "преди " + sec + " с";
-  if (sec < 3600) return "преди " + Math.round(sec / 60) + " мин";
-  if (sec < 86400) return "преди " + Math.round(sec / 3600) + " ч";
-  return "преди " + Math.round(sec / 86400) + " дни";
+  if (sec < 60) return "@[ago] " + sec + " @[sec]";
+  if (sec < 3600) return "@[ago] " + Math.round(sec / 60) + " @[min]";
+  if (sec < 86400) return "@[ago] " + Math.round(sec / 3600) + " @[h]";
+  return "@[ago] " + Math.round(sec / 86400) + " @[days]";
 }
 // The times follow the computer's clock (local_offset_hours), not the browser's time zone.
 function pcOffset() { return data && known(data.local_offset_hours) ? data.local_offset_hours : null; }
@@ -493,32 +495,32 @@ function renderHero() {
   hero.append(row);
   let sub = "";
   if (data.state === "running") sub = bot.dry_run === false
-    ? "НА ЖИВО: сметките в режим live пращат поръчки."
-    : "DRY RUN: само записва какво би направил, без поръчки.";
+    ? "@[LIVE: the accounts in live mode send orders.]"
+    : "@[DRY RUN: only records what it would do, no orders.]";
   else if (data.state === "stopped") sub = (data.error
-      ? "Ботът не тръгна: " + data.error + (/[.!?]$/.test(data.error) ? " " : ". ") : "")
+      ? "@[The bot did not start:] " + data.error + (/[.!?]$/.test(data.error) ? " " : ". ") : "")
     + (data.can_start
-      ? "Натисни „Пусни бота“, за да тръгне на компютъра."
-      : "Пусни го от компютъра („AI Forest - старт“).");
-  else if (data.state === "waiting_yes") sub = "Има разрешена реална сметка: в прозореца на бота на компютъра "
-    + "напиши YES и Enter (само Enter = реалните сметки само наблюдават). Дотогава ботът не търгува.";
-  else if (data.state === "starting") sub = "Прозорецът на бота се отваря на компютъра.";
-  else if (data.state === "stopping") sub = "Спира спокойно. Отворените позиции остават.";
+      ? "@[Press 'Start the bot' to start it on the computer.]"
+      : "@[Start it from the computer ('AI Forest - start').]");
+  else if (data.state === "waiting_yes") sub = "@[A real account is allowed: in the bot's window on the computer] "
+    + "@[type YES and Enter (only Enter = the real accounts are only watched). Until then the bot does not trade.]";
+  else if (data.state === "starting") sub = "@[The bot's window is opening on the computer.]";
+  else if (data.state === "stopping") sub = "@[It is stopping calmly. The open positions stay.]";
   else if (data.state === "stale") sub = data.age === null
-    ? "Работи, но не праща данни за телефона."
-    : "Няма нови данни " + ago(data.age) + ". Провери компютъра.";
+    ? "@[It is running, but it sends no data for the phone.]"
+    : "@[No new data] " + ago(data.age) + ". @[Check the computer.]";
   hero.append(el("p", "sub", sub));
   if (bot.symbol) {
     const meta = el("div", "meta");
     meta.append(chip(bot.dry_run === false ? "LIVE" : "DRY RUN", bot.dry_run === false ? "bad" : "warn"));
-    const strategyLabel = {fibonacci: "Fibonacci pullback", bollinger: "Bollinger", structure_breakout: "Пробив на H1"}[bot.strategy]
-      || "ML праг " + pct(bot.threshold);
+    const strategyLabel = {fibonacci: "Fibonacci pullback", bollinger: "Bollinger", structure_breakout: "@[H1 breakout]"}[bot.strategy]
+      || "@[ML threshold] " + pct(bot.threshold);
     meta.append(el("span", "", bot.symbol + " · " + (bot.timeframe || "") + " · " + strategyLabel));
     hero.append(meta);
   }
   if (bot.current_bar && data.state === "running") {
-    hero.append(el("p", "muted small", "Текуща свещ: " + barTime(bot.current_bar)
-      + " (време на брокера). Сигналът идва при затварянето ѝ."));
+    hero.append(el("p", "muted small", "@[Current bar:] " + barTime(bot.current_bar)
+      + " @[(the broker's time). The signal comes at its close.]"));
   }
 }
 
@@ -530,17 +532,17 @@ function renderSignal() {
   if (!bot) return;
   const ls = bot.last_signal;
   const head = el("div", "card-head");
-  head.append(el("h2", "", "Последен сигнал"));
+  head.append(el("h2", "", "@[Last signal]"));
   if (ls) head.append(el("span", "muted small", ago(now() - ls.time)));
   box.append(head);
   if (!ls) {
-    box.append(el("p", "muted", "Още няма сигнал от това пускане. Ботът смята сигнал при затварянето на всяка свещ."));
+    box.append(el("p", "muted", "@[No signal since this start yet. The bot calculates a signal at the close of every bar.]"));
     return;
   }
   const side = String(ls.side || "").toLowerCase();
   const big = el("div", "sig-row");
   const isRuleSignal = ls.strategy && ls.strategy !== "ml";
-  const ruleLabel = ls.side === "HOLD" ? "няма сетъп" : "сетъп";
+  const ruleLabel = ls.side === "HOLD" ? "@[no setup]" : "@[setup]";
   big.append(el("span", "sig-side side-" + side, ls.side),
     el("span", "sig-conf", isRuleSignal ? ruleLabel : pct(ls.confidence)));
   box.append(big);
@@ -556,11 +558,11 @@ function renderSignal() {
     probs.append(r);
   }
   box.append(probs);
-  box.append(el("p", "muted small", "Свещ " + barTime(ls.bar) + " · от сметка " + ls.source));
+  box.append(el("p", "muted small", "@[Bar] " + barTime(ls.bar) + " · @[from account] " + ls.source));
   if (!ls.traded && isRuleSignal && ls.reason) {
     box.append(el("p", "note", ls.reason));
   } else if (!ls.traded) {
-    box.append(el("p", "note", "Под прага " + pct(ls.threshold) + ": без сделка."));
+    box.append(el("p", "note", "@[Below the threshold] " + pct(ls.threshold) + ": @[no trade.]"));
     return;
   }
   for (const res of ls.results || []) {
@@ -578,12 +580,12 @@ function cell(grid, label, value, cls) {
 
 function connChip(a) {
   const st = a.status || {};
-  if (!a.enabled) return chip("изключена", "");
-  if (!data.running || (data.bot && data.bot.running === false)) return chip("спряна", "");
-  if (!a.alive) return chip(a.gave_up ? "спряна след грешки" : "рестартира се", "bad");
-  if (st.state === "ok") return chip("свързана", "ok");
-  if (st.state === "paused") return chip("на пауза", "warn");
-  return chip("няма връзка", "bad");
+  if (!a.enabled) return chip("@[disabled]", "");
+  if (!data.running || (data.bot && data.bot.running === false)) return chip("@[stopped]", "");
+  if (!a.alive) return chip(a.gave_up ? "@[stopped after errors]" : "@[restarting]", "bad");
+  if (st.state === "ok") return chip("@[connected]", "ok");
+  if (st.state === "paused") return chip("@[paused]", "warn");
+  return chip("@[no connection]", "bad");
 }
 
 function renderAccounts() {
@@ -599,11 +601,11 @@ function renderAccounts() {
     const title = el("div", "title");
     title.append(el("h2", "", a.name));
     if (st.kind) title.append(chip(KIND[st.kind] || st.kind, st.kind === "real" ? "bad" : ""));
-    if (a.signal_source) title.append(chip("източник", ""));
+    if (a.signal_source) title.append(chip("@[source]", ""));
     head.append(title, connChip(a));
     card.append(head);
     if (!a.enabled) {
-      card.append(el("p", "muted small", "Изключена в accounts.toml (enabled = false)."));
+      card.append(el("p", "muted small", "@[Disabled in accounts.toml (enabled = false).]"));
       box.append(card);
       continue;
     }
@@ -612,18 +614,18 @@ function renderAccounts() {
     if (st.mode) card.append(el("p", "small", st.mode));
     const s = a.snapshot;
     if (!s) {
-      if (a.alive) card.append(el("p", "muted small", "Още няма данни за баланса."));
+      if (a.alive) card.append(el("p", "muted small", "@[No data about the balance yet.]"));
       box.append(card);
       continue;
     }
     const grid = el("div", "grid");
-    cell(grid, "Баланс", money(s.balance, s.currency));
-    cell(grid, "Наличност", money(s.equity, s.currency));
-    cell(grid, "Плаваща печалба", signed(s.profit, s.currency), tone(s.profit));
+    cell(grid, "@[Balance]", money(s.balance, s.currency));
+    cell(grid, "@[Equity]", money(s.equity, s.currency));
+    cell(grid, "@[Floating profit]", signed(s.profit, s.currency), tone(s.profit));
     let day = null;
     if (s.day_start_equity) {
       day = (s.equity - s.day_start_equity) / s.day_start_equity;
-      cell(grid, "Днес", (day > 0 ? "+" : "") + pct(day, 2), tone(day));
+      cell(grid, "@[Today]", (day > 0 ? "+" : "") + pct(day, 2), tone(day));
     }
     card.append(grid);
     if (day !== null && a.max_daily_loss_percent) {
@@ -633,29 +635,29 @@ function renderAccounts() {
       const fill = el("span", "fill " + (used >= 1 ? "bg-bad" : used > 0.6 ? "bg-warn" : "bg-ok"));
       fill.style.width = (used * 100).toFixed(0) + "%";
       track.append(fill);
-      lim.append(track, el("span", "muted small", "Дневен лимит на загуба " + num(a.max_daily_loss_percent, 1) + "%"
-        + (used >= 1 ? ": достигнат, без нови сделки днес" : ": използвани " + pct(used))));
+      lim.append(track, el("span", "muted small", "@[Daily loss limit] " + num(a.max_daily_loss_percent, 1) + "%"
+        + (used >= 1 ? ": @[reached, no new trades today]" : ": @[used] " + pct(used))));
       card.append(lim);
     }
     if (bot.dry_run === false && s.algo_trading === false) {
       card.append(el("p", "note warnline", st.kind === "demo"
-        ? "Algo Trading в MT5 е изключен: поръчките се отказват. Ботът ще го включи сам (рестарт на MT5). "
-          + "Ако си на компютъра и бутонът е червен, един клик го включва."
-        : "Бутонът Algo Trading в MT5 е изключен: поръчките ще бъдат отказвани."));
+        ? "@[Algo Trading in MT5 is off: the orders are refused. The bot will turn it on by itself (a restart of MT5).] "
+          + "@[If you are at the computer and the button is red, one click turns it on.]"
+        : "@[The Algo Trading button in MT5 is off: the orders will be refused.]"));
     } else if (bot.dry_run === false && s.algo_trading === true && st.kind === "demo") {
-      card.append(el("p", "muted small", "Algo Trading е включен и ботът го държи така. Не натискай зеления "
-        + "бутон в MT5: кликът го изключва."));
+      card.append(el("p", "muted small", "@[Algo Trading is on and the bot keeps it that way. Do not press the green] "
+        + "@[button in MT5: the click turns it off.]"));
     }
-    if (t - s.time > 60) card.append(el("p", "muted small", "Данни " + ago(t - s.time) + "."));
+    if (t - s.time > 60) card.append(el("p", "muted small", "@[Data from] " + ago(t - s.time) + "."));
     const pos = s.positions || [];
-    card.append(el("h3", "sub-h", pos.length ? "Отворени позиции (" + pos.length + ")" : "Няма отворени позиции"));
+    card.append(el("h3", "sub-h", pos.length ? "@[Open positions] (" + pos.length + ")" : "@[No open positions]"));
     for (const p of pos.slice().reverse()) {
       const r = el("div", "pos");
       const l1 = el("div", "pos-l1");
       l1.append(chip(p.side, p.side === "BUY" ? "buy" : "sell"), el("span", "", num(p.volume, 2) + " " + p.symbol),
                 el("span", "pos-pl " + tone(p.profit), signed(p.profit)));
       r.append(l1, el("div", "muted small", price(p.price_open) + " → " + price(p.price_current)
-        + " · SL " + price(p.sl) + " · TP " + price(p.tp) + (p.bot ? " · бот" : " · ръчна")));
+        + " · SL " + price(p.sl) + " · TP " + price(p.tp) + (p.bot ? " · @[bot]" : " · @[by hand]")));
       card.append(r);
     }
     box.append(card);
@@ -664,11 +666,11 @@ function renderAccounts() {
 }
 
 // ---------- execution costs (execution_costs.py) ----------
-const COST_NAMES = {spread: "Спред", slippage: "Приплъзване", commission: "Комисиона", swap: "Суап"};
-const COST_LEAK = {spread: "спредът", slippage: "приплъзването", commission: "комисионата", swap: "суапът"};
-const SKIP_NAMES = {rollover: "около полунощ (rollover)", spread: "при широк спред", cost: "с разход над целта",
-                    daily_cap: "над лимита сделки за деня", lot: "с лот 0 (малък баланс)", news: "заради важна новина", brake: "заради аварийната спирачка",
-                    weekend: "в петък вечер (преди уикенда)", stops: "със стоп твърде близо до цената"};
+const COST_NAMES = {spread: "@[Spread]", slippage: "@[Slippage]", commission: "@[Commission]", swap: "@[Swap]"};
+const COST_LEAK = {spread: "@[the spread]", slippage: "@[the slippage]", commission: "@[the commission]", swap: "@[the swap]"};
+const SKIP_NAMES = {rollover: "@[around midnight (rollover)]", spread: "@[with a wide spread]", cost: "@[with a cost too high for the target]",
+                    daily_cap: "@[above the limit of trades for the day]", lot: "@[with lot 0 (small balance)]", news: "@[because of important news]", brake: "@[because of the emergency brake]",
+                    weekend: "@[on Friday evening (before the weekend)]", stops: "@[with a stop too close to the price]"};
 function known(v) { return v !== null && v !== undefined && isFinite(v); }
 function dayTime(t) {
   return pcDate(t).toLocaleString("bg-BG", pcOpts({day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit"}));
@@ -681,21 +683,21 @@ function renderCosts(a, box) {
   const card = el("section", "card");
   const head = el("div", "card-head");
   const title = el("div", "title");
-  title.append(el("h2", "", "Разходи за " + c.days + " дни"));
+  title.append(el("h2", "", "@[Costs for] " + c.days + " @[days]"));
   if ((data.bot.accounts || []).filter((x) => x.enabled).length > 1) title.append(chip(a.name, ""));
   head.append(title);
   if (known(c.updated)) head.append(el("span", "muted small", ago(now() - c.updated)));
   card.append(head);
 
   if (!c.trades) {
-    card.append(el("p", "muted", "Още няма затворени сделки за " + c.days + " дни. Ботът записва спреда всяка "
-      + "минута; разходите ще се появят тук след първите сделки."));
+    card.append(el("p", "muted", "@[No closed trades yet for] " + c.days + " @[days. The bot records the spread every] "
+      + "@[minute; the costs will appear here after the first trades.]"));
   } else {
     const grid = el("div", "grid");
-    cell(grid, "Сделки", c.trades + " (" + c.wins + " на печалба)");
-    cell(grid, "Резултат", signed(c.net, cur), tone(c.net));
-    cell(grid, "Без разходите (прибл.)", signed(c.before, cur), tone(c.before));
-    cell(grid, "Разходи", money(c.total_costs, cur));
+    cell(grid, "@[Trades]", c.trades + " (" + c.wins + " @[in profit)]");
+    cell(grid, "@[Result]", signed(c.net, cur), tone(c.net));
+    cell(grid, "@[Without the costs (approx.)]", signed(c.before, cur), tone(c.before));
+    cell(grid, "@[Costs]", money(c.total_costs, cur));
     card.append(grid);
     const vals = ["spread", "slippage", "commission", "swap"].map((k) => Math.max(0, (c.costs || {})[k] || 0));
     const top = Math.max(...vals, 0.0001);
@@ -709,31 +711,31 @@ function renderCosts(a, box) {
       card.append(row);
     });
     if (c.biggest && c.total_costs > 0) {
-      card.append(el("p", "note", "Най-голям теч: " + COST_LEAK[c.biggest] + ", " + pct(c.costs[c.biggest] / c.total_costs)
-        + " от разходите. Средно " + money(c.total_costs / c.trades, cur) + " разходи на сделка."));
+      card.append(el("p", "note", "@[Biggest leak:] " + COST_LEAK[c.biggest] + ", " + pct(c.costs[c.biggest] / c.total_costs)
+        + " @[of the costs. On average] " + money(c.total_costs / c.trades, cur) + " @[costs per trade.]"));
     }
-    if (c.unmatched) card.append(el("p", "muted small", "За " + c.unmatched + (c.unmatched === 1 ? " сделка" : " сделки")
-      + " няма запис в дневника на поръчките (отпреди него): спредът и приплъзването им не се знаят."));
+    if (c.unmatched) card.append(el("p", "muted small", "@[For] " + c.unmatched + (c.unmatched === 1 ? " @[trade]" : " @[trades]")
+      + " @[have no record in the order journal (they are older than it): their spread and slippage are not known.]"));
   }
 
   const o = c.orders || {};
-  if (o.rejected) card.append(el("p", "note warnline", "Брокерът отказа " + o.rejected + (o.rejected === 1 ? " поръчка" : " поръчки")
-    + (o.last_problem ? ". Последната: " + o.last_problem : "") + (/[.!?]$/.test(o.last_problem || "") ? "" : ".")));
+  if (o.rejected) card.append(el("p", "note warnline", "@[The broker refused] " + o.rejected + (o.rejected === 1 ? " @[order]" : " @[orders]")
+    + (o.last_problem ? ". @[The last one:] " + o.last_problem : "") + (/[.!?]$/.test(o.last_problem || "") ? "" : ".")));
   const skips = Object.entries(c.skips || {}).filter((e) => e[1] > 0);
-  if (skips.length) card.append(el("p", "small", "Пропуснати сигнали: "
+  if (skips.length) card.append(el("p", "small", "@[Skipped signals:] "
     + skips.map((e) => e[1] + " " + (SKIP_NAMES[e[0]] || e[0])).join(" · ") + "."));
   const tm = c.timing || {};
   if (o.done && known(tm.close_to_send_s)) {
-    card.append(el("p", "muted small", "Поръчките тръгват средно " + num(tm.close_to_send_s, 1)
-      + " s след затварянето на свещта" + (known(tm.send_to_fill_ms) ? ", брокерът ги изпълнява за "
+    card.append(el("p", "muted small", "@[The orders leave on average] " + num(tm.close_to_send_s, 1)
+      + " @[s after the close of the bar]" + (known(tm.send_to_fill_ms) ? ", @[the broker fills them in] "
         + num(tm.send_to_fill_ms, tm.send_to_fill_ms < 10 ? 1 : 0) + " ms" : "")
-      + (known(tm.slippage_points) ? ", приплъзване средно " + num(tm.slippage_points, 1) + " т." : ".")));
+      + (known(tm.slippage_points) ? ", @[slippage on average] " + num(tm.slippage_points, 1) + " @[pts.]" : ".")));
   }
 
   const sp = c.spread || {};
-  card.append(el("h3", "sub-h", "Спред по часове"));
+  card.append(el("h3", "sub-h", "@[Spread by hour]"));
   if (!sp.minutes) {
-    card.append(el("p", "muted small", "Още няма записан спред. Ботът го записва всяка минута, докато пазарът е отворен."));
+    card.append(el("p", "muted small", "@[No spread recorded yet. The bot records it every minute while the market is open.]"));
   } else {
     const bars = el("div", "spark");
     const hours = sp.by_hour || [];
@@ -745,40 +747,40 @@ function renderCosts(a, box) {
       const b = el("span", known(v) ? (roll.has(h) ? "roll" : "") : "none");
       if (known(v)) b.style.height = Math.max(4, v / peak * 100).toFixed(0) + "%";
       if (sp.hours === "local" && h === hourNow && known(v)) b.classList.add("now");
-      b.title = h + ":00 · " + (known(v) ? num(v, 1) + " т." : "няма данни");
+      b.title = h + ":00 · " + (known(v) ? num(v, 1) + " @[pts.]" : "@[no data]");
       bars.append(b);
     }
     card.append(bars);
     const axis = el("div", "spark-axis");
     for (const h of ["0:00", "6:00", "12:00", "18:00", "23:00"]) axis.append(el("span", "", h));
     card.append(axis);
-    let line = (sp.hours === "local" ? "По часовника на компютъра" : "По часовника на брокера")
-      + (roll.size ? "; оранжево = около rollover" : "") + ". Обичаен спред: "
-      + (known(sp.typical) ? num(sp.typical, 0) + " т." : "още се учи (около час)")
-      + (known(sp.now) ? ", сега " + num(sp.now, 0) + " т." : (known(sp.typical) ? "" : "."));
-    if (known(sp.point)) line += " Една точка е " + price(sp.point) + " от цената"
-      + (sp.money_per_point_lot ? ", " + money(sp.money_per_point_lot, cur) + " на 1 лот." : ".");
+    let line = (sp.hours === "local" ? "@[By the computer's clock]" : "@[By the broker's clock]")
+      + (roll.size ? "; @[orange = around rollover]" : "") + ". @[Usual spread:] "
+      + (known(sp.typical) ? num(sp.typical, 0) + " @[pts.]" : "@[still learning it (about an hour)]")
+      + (known(sp.now) ? ", @[now] " + num(sp.now, 0) + " @[pts.]" : (known(sp.typical) ? "" : "."));
+    if (known(sp.point)) line += " @[One point is] " + price(sp.point) + " @[of the price]"
+      + (sp.money_per_point_lot ? ", " + money(sp.money_per_point_lot, cur) + " @[per 1 lot.]" : ".");
     card.append(el("p", "muted small", line));
   }
 
   const g = c.guards || {};
-  if (g.rollover_now) card.append(el("p", "note warnline", "Сега е около rollover: ботът не отваря нови сделки."));
-  if (g.text) card.append(el("p", "muted small", "Проверки преди сделка: " + g.text
-    + (g.max_trades ? " (днес: " + (g.trades_today || 0) + ")" : "") + "."));
+  if (g.rollover_now) card.append(el("p", "note warnline", "@[It is around rollover now: the bot does not open new trades.]"));
+  if (g.text) card.append(el("p", "muted small", "@[Checks before a trade:] " + g.text
+    + (g.max_trades ? " (@[today:] " + (g.trades_today || 0) + ")" : "") + "."));
 
   const last = c.last || [];
   if (last.length) {
-    card.append(el("h3", "sub-h", "Последни сделки"));
+    card.append(el("h3", "sub-h", "@[Last trades]"));
     for (const t of last) {
       const r = el("div", "pos");
       const l1 = el("div", "pos-l1");
-      l1.append(chip(t.side, t.side === "BUY" ? "buy" : "sell"), el("span", "", num(t.volume, 2) + " лота · " + t.exit),
+      l1.append(chip(t.side, t.side === "BUY" ? "buy" : "sell"), el("span", "", num(t.volume, 2) + " @[lots] · " + t.exit),
                 el("span", "pos-pl " + tone(t.net), signed(t.net, cur)));
       const parts = [];
-      if (known(t.spread)) parts.push("спред " + money(t.spread));
-      if (known(t.slippage) && Math.abs(t.slippage) >= 0.005) parts.push("приплъзване " + money(t.slippage));
-      if (t.commission) parts.push("комисиона " + money(t.commission));
-      if (t.swap) parts.push("суап " + money(t.swap));
+      if (known(t.spread)) parts.push("@[spread] " + money(t.spread));
+      if (known(t.slippage) && Math.abs(t.slippage) >= 0.005) parts.push("@[slippage] " + money(t.slippage));
+      if (t.commission) parts.push("@[commission] " + money(t.commission));
+      if (t.swap) parts.push("@[swap] " + money(t.swap));
       const when = known(t.t) ? dayTime(t.t) : "";
       r.append(l1, el("div", "muted small", [when, t.source === "telegram" ? "Telegram" : "", parts.join(" · ")]
         .filter(Boolean).join(" · ")));
@@ -794,10 +796,10 @@ function renderEvents() {
   box.hidden = !(data && data.bot);
   box.replaceChildren();
   const head = el("div", "card-head");
-  head.append(el("h2", "", "Събития"));
+  head.append(el("h2", "", "@[Events]"));
   box.append(head);
   if (!ev.length) {
-    box.append(el("p", "muted", "Няма събития."));
+    box.append(el("p", "muted", "@[No events.]"));
     return;
   }
   const list = ev.slice().reverse();
@@ -809,7 +811,7 @@ function renderEvents() {
     box.append(r);
   }
   if (list.length > EVENTS_SHORT) {
-    const b = el("button", "link", showAllEvents ? "Покажи по-малко" : "Покажи всички (" + list.length + ")");
+    const b = el("button", "link", showAllEvents ? "@[Show less]" : "@[Show all] (" + list.length + ")");
     b.type = "button";
     b.addEventListener("click", () => { showAllEvents = !showAllEvents; renderEvents(); });
     box.append(b);
@@ -822,26 +824,26 @@ function renderChrome() {
   const conn = document.getElementById("conn");
   const txt = document.getElementById("connText");
   conn.className = "conn " + (oldLink || off ? "bad" : data ? "ok" : "");
-  txt.textContent = oldLink ? "стара връзка" : off ? "няма връзка" : data ? "свързан" : "свързване...";
+  txt.textContent = oldLink ? "@[old link]" : off ? "@[no connection]" : data ? "@[online]" : "@[connecting...]";
   const banner = document.getElementById("offline");
   banner.hidden = !(off || oldLink);
   banner.textContent = oldLink
-    ? "Тази връзка вече не важи (ключът е сменен). Сканирай новия QR код: „AI Forest - телефон“ на компютъра."
-    : "Няма връзка с компютъра. Компютърът трябва да е включен. На постоянния адрес: Tailscale на телефона да е "
-      + "включен. На домашния адрес: телефонът да е в същата Wi-Fi мрежа."
-      + (data ? " Показвам последните данни." : "");
+    ? "@[This link is no longer valid (the key was changed). Scan the new QR code: 'AI Forest - phone' on the computer.]"
+    : "@[No connection to the computer. The computer must be on. With the permanent address: Tailscale on the phone must be] "
+      + "@[on. With the home address: the phone must be in the same Wi-Fi network.]"
+      + (data ? " @[Showing the last data.]" : "");
   // laptop on battery: when it runs out, Windows puts it to sleep and the bot stops (30 Nov was missed that way)
   const pw = document.getElementById("power"), p = data && data.power;
   const onBattery = !!p && p.ac === false && !off && !oldLink;
   pw.hidden = !onBattery;
   if (onBattery) {
     pw.className = "banner" + (p.pct != null && p.pct <= 20 ? "" : " warn");
-    pw.textContent = "Лаптопът е на батерия" + (p.pct != null ? " (" + p.pct + "%)" : "") + ". Включи зарядното: "
-      + "когато батерията свърши, Windows приспива компютъра и ботът спира да търгува.";
+    pw.textContent = "@[The laptop is on battery]" + (p.pct != null ? " (" + p.pct + "%)" : "") + ". @[Plug in the charger:] "
+      + "@[when the battery runs out, Windows puts the computer to sleep and the bot stops trading.]";
   }
   document.getElementById("foot").textContent = data
-    ? "Компютър " + data.host + " · обновено " + clock(data.server_time)
-      + ". Телефонът само гледа и спира или пуска бота. Режимът и реалните сметки се сменят само на компютъра."
+    ? "@[Computer] " + data.host + " · @[updated] " + clock(data.server_time)
+      + ". @[The phone only watches and stops or starts the bot. The mode and the real accounts are changed only on the computer.]"
     : "";
   const stop = document.getElementById("btnStop"), start = document.getElementById("btnStart"),
         wait = document.getElementById("btnWait");
@@ -850,7 +852,7 @@ function renderChrome() {
   start.hidden = !(live && data.can_start);
   const pending = !!data && (data.state === "starting" || data.state === "stopping");
   wait.hidden = !stop.hidden || !start.hidden || !(busy || pending || off || oldLink);
-  wait.textContent = busy || pending ? "Изчакай..." : "Няма връзка";
+  wait.textContent = busy || pending ? "@[Please wait...]" : "@[No connection]";
 }
 
 function renderMove() {
@@ -860,11 +862,11 @@ function renderMove() {
   const show = !!url && !oldLink && !(data.stable_hosts || []).includes(location.hostname);
   box.hidden = !show;
   if (!show) return;
-  const a = el("a", "", "Отвори постоянния адрес");
+  const a = el("a", "", "@[Open the permanent address]");
   a.href = url;
   box.replaceChildren(
-    el("p", "", "Има постоянен адрес, който работи навсякъде (Wi-Fi или мобилни данни) и не се сменя. "
-      + "Отвори го и сложи него на началния екран вместо този. Tailscale на телефона трябва да е включен."), a);
+    el("p", "", "@[There is a permanent address that works everywhere (Wi-Fi or mobile data) and does not change.] "
+      + "@[Open it and put it on the home screen instead of this one. Tailscale on the phone must be on.]"), a);
 }
 
 // ---------- 8 Dec: reports and notifications, news, emergency brake, Telegram ----------
@@ -875,66 +877,66 @@ function renderForest() {
   if (!f) return;
   box.replaceChildren();
   const head = el("div", "card-head");
-  head.append(el("h2", "", "Отчети и известия"));
+  head.append(el("h2", "", "@[Reports and notifications]"));
   box.append(head);
   const br = f.brake || {};
   if (br.tripped && Object.keys(br.tripped).length) {
-    const b = el("p", "note warnline", "Аварийна спирачка: капиталът падна с над " + br.percent
-      + "% от върха си. Всички сделки на ботовете са затворени и нови няма, докато не натиснеш „Продължи“.");
-    const btn = el("button", "btn btn-start", "Продължи търговията");
+    const b = el("p", "note warnline", "@[Emergency brake: the equity fell by more than] " + br.percent
+      + "% @[from its peak. All trades of the bots are closed and there are no new ones until you press 'Continue'.]");
+    const btn = el("button", "btn btn-start", "@[Continue trading]");
     btn.type = "button";
-    btn.addEventListener("click", () => post("brake/resume", {}, "Да продължи ли търговията след спирачката?"));
+    btn.addEventListener("click", () => post("brake/resume", {}, "@[Continue trading after the brake?]"));
     box.append(b, btn);
   } else if (br.accounts) {
     const parts = Object.entries(br.accounts).map(([k, a]) => (k === "mt5" ? "MT5" : "Alpaca") + " " + num(a.drop, 1) + "%");
-    if (parts.length) box.append(el("p", "muted", "Спад от върха: " + parts.join(" · ") + " (спирачката е при " + br.percent + "%)."));
+    if (parts.length) box.append(el("p", "muted", "@[Drop from the peak:] " + parts.join(" · ") + " (@[the brake is at] " + br.percent + "%)."));
   }
   const cityStop = f.city_stop || {};
   if (cityStop.mt5) {
-    const pnl = Number.isFinite(cityStop.pnl) ? " Резултатът на City днес е " + signed(cityStop.pnl, "USD") + "." : "";
-    const workers = cityStop.max_loss_workers ? " " + cityStop.max_loss_workers + " робота с личен лимит остават спрени." : "";
-    box.append(el("p", "note warnline", "Дневният лимит е спрял MT5 City и е отделен от drawdown спирачката." + pnl + workers));
+    const pnl = Number.isFinite(cityStop.pnl) ? " @[The result of City today is] " + signed(cityStop.pnl, "USD") + "." : "";
+    const workers = cityStop.max_loss_workers ? " " + cityStop.max_loss_workers + " @[robots with their own limit stay stopped.]" : "";
+    box.append(el("p", "note warnline", "@[The daily limit has stopped MT5 City and is separate from the drawdown brake.]" + pnl + workers));
     if (br.tripped && br.tripped.mt5) {
-      box.append(el("p", "muted small", "Първо освободи активната drawdown спирачка; дневният City стоп е отделен."));
+      box.append(el("p", "muted small", "@[First release the active drawdown brake; the daily City stop is separate.]"));
     } else if (cityStop.fresh && cityStop.kind === "demo" && cityStop.server === "MetaQuotes-Demo") {
-      const btn = el("button", "btn btn-start", "Разреши отново City MT5 (демо)");
+      const btn = el("button", "btn btn-start", "@[Allow City MT5 again (demo)]");
       btn.type = "button";
       btn.addEventListener("click", () => post("city/resume", {},
-        "Дневният лимит на City е достигнат. Да започне ли нова дневна база от текущия баланс на демо сметката? "
-        + "Това разрешава допълнителен риск до " + num(cityStop.loss_limit_percent, 1) + "% от базата. "
-        + "Роботите, спрени от личния си лимит, ще останат спрени."));
+        "@[The daily limit of City is reached. Start a new daily base from the current balance of the demo account?] "
+        + "@[This allows an additional risk of up to] " + num(cityStop.loss_limit_percent, 1) + "% @[of the base.] "
+        + "@[The robots stopped by their own limit will stay stopped.]"));
       box.append(btn);
     } else {
-      box.append(el("p", "muted small", "City не може да се пусне отново, докато статусът не е актуален и свързан с MetaQuotes-Demo."));
+      box.append(el("p", "muted small", "@[City cannot be started again until its status is up to date and connected to MetaQuotes-Demo.]"));
     }
   }
-  if (f.battery_hold) box.append(el("p", "note warnline", "Батерията свършва: опциите са затворени, нови сделки няма до включване на зарядното."));
+  if (f.battery_hold) box.append(el("p", "note warnline", "@[The battery is running out: the options are closed, no new trades until the charger is plugged in.]"));
   const nw = f.news || {};
   const nx = (nw.next || []).filter((e) => e.ts > now() - 1800).slice(0, 3);
   box.append(el("p", "muted", nx.length
-    ? "Пауза за новини: " + nx.map((e) => clock(e.ts) + " " + e.country + " " + e.title).join(" · ")
-    : "Важни новини скоро: няма."));
-  if (nw.source === "rules") box.append(el("p", "note", "Календарът с новините не се обновява: ползвам вградените дати на Фед и NFP."));
+    ? "@[Pause for news:] " + nx.map((e) => clock(e.ts) + " " + e.country + " " + e.title).join(" · ")
+    : "@[Important news soon: none.]"));
+  if (nw.source === "rules") box.append(el("p", "note", "@[The news calendar is not being updated: using the built-in dates of the Fed and NFP.]"));
   const notes = f.notes || [];
   for (const n of showAllNotes ? notes : notes.slice(0, 3)) {
     const r = el("div", "ev lvl-" + (n.kind === "report" ? "info" : "warning"));
     const top = el("div", "ev-top");
-    top.append(el("span", "", clock(n.ts)), el("span", "ev-acct", n.title || (n.kind === "report" ? "Отчет" : "Известие")));
+    top.append(el("span", "", clock(n.ts)), el("span", "ev-acct", n.title || (n.kind === "report" ? "@[Report]" : "@[Notification]")));
     r.append(top, el("div", "ev-text", n.text));
     box.append(r);
   }
   if (notes.length > 3) {
-    const b = el("button", "link", showAllNotes ? "Покажи по-малко" : "Покажи всички (" + notes.length + ")");
+    const b = el("button", "link", showAllNotes ? "@[Show less]" : "@[Show all] (" + notes.length + ")");
     b.type = "button";
     b.addEventListener("click", () => { showAllNotes = !showAllNotes; renderForest(); });
     box.append(b);
   }
   if (!f.telegram) {
     const form = el("div", "tg");
-    form.append(el("p", "muted", "Отчетите и предупрежденията и в Telegram: направи бот в @BotFather, натисни Start при него и постави токена тук."));
+    form.append(el("p", "muted", "@[The reports and the warnings in Telegram too: create a bot with @BotFather, press Start in it and paste the token here.]"));
     const inp = el("input", "");
-    inp.type = "password"; inp.placeholder = "Токен от @BotFather"; inp.autocomplete = "off";
-    const btn = el("button", "btn", "Свържи Telegram");
+    inp.type = "password"; inp.placeholder = "@[Token from @BotFather]"; inp.autocomplete = "off";
+    const btn = el("button", "btn", "@[Connect Telegram]");
     btn.type = "button";
     btn.addEventListener("click", () => { if (inp.value.trim()) post("telegram", {token: inp.value.trim()}); });
     form.append(inp, btn);
@@ -950,9 +952,9 @@ async function post(path, body, question) {
     const r = await fetchWithTimeout("api/" + path,
       {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(body || {})}, 20000);
     const j = await r.json();
-    toast(j.message || (j.ok ? "Готово." : "Не стана."));
+    toast(j.message || (j.ok ? "@[Done.]" : "@[It did not work.]"));
   } catch (e) {
-    toast("Няма връзка с компютъра.");
+    toast("@[No connection to the computer.]");
   }
   busy = false;
   await refresh();
@@ -1020,8 +1022,8 @@ function toast(msg) {
 
 async function act(kind) {
   const question = kind === "stop"
-    ? "Да спра ли бота? Отворените позиции остават."
-    : "Да пусна ли бота на компютъра?";
+    ? "@[Stop the bot? The open positions stay.]"
+    : "@[Start the bot on the computer?]";
   if (!window.confirm(question)) return;
   busy = true;
   renderChrome();
@@ -1029,9 +1031,9 @@ async function act(kind) {
     const r = await fetchWithTimeout("api/" + kind,
       {method: "POST", headers: {"Content-Type": "application/json"}, body: "{}"}, 15000);
     const j = await r.json();
-    toast(j.message || (j.ok ? "Готово." : "Не стана."));
+    toast(j.message || (j.ok ? "@[Done.]" : "@[It did not work.]"));
   } catch (e) {
-    toast("Няма връзка с компютъра.");
+    toast("@[No connection to the computer.]");
   }
   busy = false;
   await refresh();
@@ -1047,7 +1049,7 @@ schedule();
 </script>
 </body>
 </html>
-"""
+""")
 
 
 # ---------- the server ----------
@@ -1094,7 +1096,7 @@ class PhoneServer(http.server.ThreadingHTTPServer):
         return (os.name == "nt" or self.starter is not launch_bot) and os.path.exists(START_CMD)
 
     def handle_error(self, request, client_address):  # no console: the errors go to the log
-        log.exception(f"Грешка при заявка от {client_address[0]}")
+        log.exception(f"Error in a request from {client_address[0]}")
 
     # ---------- what the phone sees ----------
     def status(self):
@@ -1137,10 +1139,10 @@ class PhoneServer(http.server.ThreadingHTTPServer):
     def request_stop(self):
         with self.action_lock:
             if not bot_running():
-                return {"ok": False, "message": "Ботът вече е спрян."}
+                return {"ok": False, "message": "The bot is already stopped."}
             open(config.STOP_FILE, "w").close()
-            log.info("Телефон: спиране на бота (файл STOP).")
-            return {"ok": True, "message": "Спирам бота. Отворените позиции остават."}
+            log.info("Phone: stopping the bot (the STOP file).")
+            return {"ok": True, "message": "Stopping the bot. The open positions stay."}
 
     def city_payload(self):
         return city_payload(self.status())
@@ -1152,8 +1154,8 @@ class PhoneServer(http.server.ThreadingHTTPServer):
             ctl["brake_resume"] = time.time()
             os.makedirs(config.LOG_DIR, exist_ok=True)
             write_json_atomic(CITY_CONTROL, ctl)
-        log.info("Телефон: продължи след аварийната спирачка.")
-        return {"ok": True, "message": "Търговията продължава. Върхът се брои от сегашния капитал."}
+        log.info("Phone: continue after the emergency brake.")
+        return {"ok": True, "message": "Trading goes on. The peak is counted from the current equity."}
 
     def city_resume(self):
         """Explicitly resumes the daily City MT5 stop; CityEngine checks the pinned demo account."""
@@ -1162,41 +1164,44 @@ class PhoneServer(http.server.ThreadingHTTPServer):
             updated = city.get("updated") if isinstance(city, dict) else None
             age = time.time() - updated if isinstance(updated, (int, float)) else None
             if not isinstance(city, dict) or not city.get("running") or age is None or not 0 <= age <= CITY_STALE_SECONDS:
-                return {"ok": False, "message": "Нямам актуален статус на City. Не съм възобновил търговията."}
+                return {"ok": False, "message": "There is no up-to-date status of City. The trading was not resumed."}
             halted = ((city.get("totals") or {}).get("halted") or {}).get("mt5")
             if not halted:
-                return {"ok": False, "message": "Дневният стоп на MT5 City вече не е активен."}
+                return {"ok": False, "message": "The daily stop of MT5 City is no longer active."}
             mt5 = (city.get("brokers") or {}).get("mt5") or {}
             if mt5.get("kind") != "demo" or mt5.get("server") != "MetaQuotes-Demo":
-                return {"ok": False, "message": "Възобновяването е разрешено само за свързаната MetaQuotes-Demo сметка."}
+                return {"ok": False, "message": "Resuming is allowed only for the connected MetaQuotes-Demo account."}
             if (((city.get("brake") or {}).get("tripped") or {}).get("mt5")):
-                return {"ok": False, "message": "Първо освободи активната drawdown спирачка; дневният City стоп остава отделен."}
+                return {"ok": False, "message": "First release the active drawdown brake; the daily City stop stays "
+                                                "separate."}
             ctl = _read_json(CITY_CONTROL) or {}
             ctl["resume_mt5"] = time.time()
             os.makedirs(config.LOG_DIR, exist_ok=True)
             write_json_atomic(CITY_CONTROL, ctl)
-        log.warning("Телефон: изрично искане за нов дневен лимит на MT5 City (демо); City ще провери закачената сметка.")
-        return {"ok": True, "message": "Искането е изпратено. City ще потвърди MetaQuotes-Demo и ще зададе нова дневна база; роботите с личен стоп остават спрени."}
+        log.warning("Phone: an explicit request for a new daily limit of MT5 City (demo); City will check the pinned "
+                    "account.")
+        return {"ok": True, "message": "The request is sent. City will confirm MetaQuotes-Demo and set a new daily "
+                                       "base; the robots with their own stop stay stopped."}
 
     def telegram(self, data):
         """8 Dec: the Telegram bot token from the phone: checks it and saves it together with the chat id to .env."""
         import notifier
         if not data or not isinstance(data.get("token"), str):
-            return {"ok": False, "message": "Празна заявка."}
+            return {"ok": False, "message": "Empty request."}
         now = time.time()
         self.tg_tries = [t for t in getattr(self, "tg_tries", []) if now - t < 600]
         if len(self.tg_tries) >= 6:
-            return {"ok": False, "message": "Твърде много опити. Опитай пак след 10 минути."}
+            return {"ok": False, "message": "Too many attempts. Try again in 10 minutes."}
         self.tg_tries.append(now)
         with self.action_lock:
             ok, msg = notifier.telegram_setup(data["token"])
-        log.info(f"Телефон: Telegram - {'свързан' if ok else 'не'}.")
+        log.info(f"Phone: Telegram - {'connected' if ok else 'not connected'}.")
         return {"ok": ok, "message": msg}
 
     def city_pause(self, data):
         """Pausing a robot from the phone: only no new trades (it finishes the open one)."""
         if not data or not re.fullmatch(r"[a-z0-9-]{1,40}", str(data.get("id", ""))):
-            return {"ok": False, "message": "Непознат робот."}
+            return {"ok": False, "message": "Unknown robot."}
         wid, paused = str(data["id"]), bool(data.get("paused"))
         with self.action_lock:
             ctl = _read_json(CITY_CONTROL) or {}
@@ -1207,51 +1212,65 @@ class PhoneServer(http.server.ThreadingHTTPServer):
                 ctl["benched"].pop(wid, None)  # 8 Dec: started from the phone: no longer "paused for losing"
             os.makedirs(config.LOG_DIR, exist_ok=True)
             write_json_atomic(CITY_CONTROL, ctl)
-        log.info(f"Телефон: {'пауза' if paused else 'продължава'} - робот {wid}.")
-        return {"ok": True, "message": "Пауза: без нови сделки до продължаване." if paused else "Роботът продължава."}
+        log.info(f"Phone: {'pause' if paused else 'goes on'} - robot {wid}.")
+        return {"ok": True, "message": "Pause: no new trades until you continue it." if paused
+                else "The robot goes on."}
 
     def save_alpaca(self, data, client):
         """The Alpaca paper keys from the phone: checks them with Alpaca and saves them to .env."""
         from scalp_brokers import KEY_RE, AlpacaClient, HttpError, mask_key, save_alpaca_keys
         if not data:
-            return {"ok": False, "message": "Празна заявка."}
+            return {"ok": False, "message": "Empty request."}
         kid, sec = str(data.get("key_id", "")).strip(), str(data.get("secret", "")).strip()
         if not (KEY_RE.fullmatch(kid) and KEY_RE.fullmatch(sec)):
-            return {"ok": False, "message": "Ключовете изглеждат непълни: копирай ги целите (Key ID и Secret)."}
+            return {"ok": False, "message": "The keys look incomplete: copy them whole (Key ID and Secret)."}
         now = time.time()
         self.key_tries = [t for t in getattr(self, "key_tries", []) if now - t < 600]
         if len(self.key_tries) >= 6:
-            return {"ok": False, "message": "Твърде много опити. Опитай пак след 10 минути."}
+            return {"ok": False, "message": "Too many attempts. Try again in 10 minutes."}
         self.key_tries.append(now)
         with self.action_lock:
             try:
                 acc = AlpacaClient(kid, sec, paper=True).account() or {}
             except HttpError as e:
                 if e.code in (401, 403):
-                    return {"ok": False, "message": "Alpaca не прие ключовете. Трябват ключове от Paper Trading."}
-                return {"ok": False, "message": f"Alpaca не отговаря ({e.text}). Опитай след малко."}
+                    return {"ok": False, "message": "Alpaca did not accept the keys. Keys from Paper Trading "
+                                                    "are needed."}
+                return {"ok": False, "message": f"Alpaca is not answering ({e.text}). Try again in a moment."}
             save_alpaca_keys(kid, sec)
-        log.info(f"Телефон {client}: записани ключове за Alpaca paper ({mask_key(kid)}).")
+        log.info(f"Phone {client}: saved keys for Alpaca paper ({mask_key(kid)}).")
         eq = acc.get("equity")
-        return {"ok": True, "message": f"Готово: paper сметка{' с капитал ' + str(eq) + ' USD' if eq else ''}. "
-                                      "Роботите-опции минават на Alpaca до минута."}
+        return {"ok": True, "message": f"Done: paper account{' with equity ' + str(eq) + ' USD' if eq else ''}. "
+                                       "The option robots move to Alpaca within a minute."}
 
     def request_start(self):
         with self.action_lock:
             if bot_running():
-                return {"ok": False, "message": "Ботът вече работи."}
+                return {"ok": False, "message": "The bot is already running."}
             if time.time() - self.start_requested < START_GRACE_SECONDS:
-                return {"ok": False, "message": "Ботът вече тръгва. Изчакай малко."}
+                return {"ok": False, "message": "The bot is already starting. Wait a moment."}
             if not self.can_launch():
-                return {"ok": False, "message": "Оттук не може: пусни го от компютъра (\"AI Forest - старт\")."}
+                return {"ok": False, "message": "It cannot be done from here: start it from the computer (\"AI Forest "
+                                                "- start\")."}
             try:
                 self.starter(START_CMD, env=phone_start_env())
             except Exception as e:
-                log.exception("Телефон: не мога да пусна бота")
-                return {"ok": False, "message": f"Не мога да пусна бота: {e}"}
+                log.exception("Phone: cannot start the bot")
+                return {"ok": False, "message": f"Cannot start the bot: {e}"}
             self.start_requested = time.time()
-            log.info("Телефон: пускане на бота (start_bot.cmd).")
-            return {"ok": True, "message": "Пускам бота. Прозорецът му ще се появи на компютъра."}
+            log.info("Phone: starting the bot (start_bot.cmd).")
+            return {"ok": True, "message": "Starting the bot. Its window will appear on the computer."}
+
+
+BOT_TEXTS = ("text", "reason", "mode", "exit", "error", "last_problem", "message")
+
+
+def in_menu_language(data):
+    """The texts that the bot wrote in English, as the menu shows them (menu_bg.json). Only for the phone panel:
+    the log, the files and the 3D city stay in English."""
+    if isinstance(data, dict):
+        return {k: say(v) if k in BOT_TEXTS and isinstance(v, str) else in_menu_language(v) for k, v in data.items()}
+    return [in_menu_language(x) for x in data] if isinstance(data, list) else data
 
 
 def _read_json(path):
@@ -1321,8 +1340,9 @@ def city_payload(phone_state):
     tg_rows = [p for p in rows if p.get("magic") == getattr(config, "TELEGRAM_MAGIC", None)]
     state = phone_state.get("state")
     status = {"running": "running", "stopped": "stopped_bot"}.get(state, "warming")
-    text = {"running": "работи, следи всяка затворена свещ H1", "stopped": "спрян", "starting": "тръгва",
-            "waiting_yes": "чака YES на компютъра", "stopping": "спира", "stale": "не отговаря"}.get(state, state or "")
+    text = {"running": "running, watching every closed H1 bar", "stopped": "stopped", "starting": "starting",
+            "waiting_yes": "waiting for YES on the computer", "stopping": "stopping",
+            "stale": "not answering"}.get(state, state or "")
     ai_pos = _city_positions(ai_rows)
     ai = {"status": status, "status_text": text, "pnl": round(sum(p["profit"] for p in ai_pos), 2),
           "currency": snap.get("currency") or "USD", "equity": snap.get("equity"), "login": snap.get("login"),
@@ -1331,8 +1351,8 @@ def city_payload(phone_state):
     channel = getattr(config, "TELEGRAM_CHANNEL", "")
     tg_pos = _city_positions(tg_rows)
     tg = {"status": ("running" if state == "running" else "stopped_bot") if channel else "disabled",
-          "status_text": (f"следи канала {channel}" if state == "running" else "ботът е спрян") if channel else
-          "изключено (няма канал в config.py: TELEGRAM_CHANNEL)",
+          "status_text": (f"watching the channel {channel}" if state == "running" else "the bot is stopped")
+          if channel else "off (no channel in config.py: TELEGRAM_CHANNEL)",
           "pnl": round(sum(p["profit"] for p in tg_pos), 2), "currency": snap.get("currency") or "USD", "positions": tg_pos}
     try:
         from scalp_brokers import alpaca_keys, mask_key
@@ -1410,6 +1430,10 @@ class Handler(http.server.BaseHTTPRequestHandler):
     def _json(self, data, code=200):
         self._send(code, json.dumps(data, ensure_ascii=False, default=str), "application/json; charset=utf-8")
 
+    def _answer(self, result):
+        """What the phone shows after a tap on a button."""
+        self._json(in_menu_language(result))
+
     def _not_found(self):
         time.sleep(0.3)  # slow for guessing the key
         self._send(404, NOT_FOUND_HTML, "text/html; charset=utf-8")
@@ -1427,11 +1451,12 @@ class Handler(http.server.BaseHTTPRequestHandler):
             csp = (f"default-src 'none'; script-src 'nonce-{nonce}'; style-src 'unsafe-inline'; img-src 'self'; "
                    "connect-src 'self'; manifest-src 'self'; base-uri 'none'; form-action 'none'; "
                    "frame-ancestors 'none'")
-            log.info(f"Телефон {self.client_address[0]}: отвори приложението.")
+            log.info(f"Phone {self.client_address[0]}: opened the app.")
             return self._send(200, APP_HTML.replace("__NONCE__", nonce), "text/html; charset=utf-8",
                               {"Content-Security-Policy": csp})
         if route == "/api/status":
-            return self._json(self.server.status())
+            st = self.server.status()  # the reports and notifications in "forest" stay in English, as in Telegram
+            return self._json({**in_menu_language({**st, "forest": None}), "forest": st["forest"]})
         if route == "/city":
             nonce = secrets.token_urlsafe(16)
             return self._send(200, city_html(nonce), "text/html; charset=utf-8",
@@ -1468,19 +1493,19 @@ class Handler(http.server.BaseHTTPRequestHandler):
         if route is None:
             return self._not_found()
         if route == "/api/stop":
-            return self._json(self.server.request_stop())
+            return self._answer(self.server.request_stop())
         if route == "/api/start":
-            return self._json(self.server.request_start())
+            return self._answer(self.server.request_start())
         if route == "/api/city/pause":
-            return self._json(self.server.city_pause(self._json_body()))
+            return self._answer(self.server.city_pause(self._json_body()))
         if route == "/api/brake/resume":
-            return self._json(self.server.brake_resume())
+            return self._answer(self.server.brake_resume())
         if route == "/api/city/resume":
-            return self._json(self.server.city_resume())
+            return self._answer(self.server.city_resume())
         if route == "/api/telegram":
-            return self._json(self.server.telegram(self._json_body()))
+            return self._answer(self.server.telegram(self._json_body()))
         if route == "/api/alpaca-keys":
-            return self._json(self.server.save_alpaca(self._json_body(), self.client_address[0]))
+            return self._answer(self.server.save_alpaca(self._json_body(), self.client_address[0]))
         return self._not_found()
 
 
@@ -1508,7 +1533,7 @@ def _watch_tailscale(srv):
         try:
             ts = tailscale_info()
             srv.ts = ts
-            key = ((ts or {}).get("state"), stable_url("<ключ>", port, ts))
+            key = ((ts or {}).get("state"), stable_url("<key>", port, ts))
             if key != last:
                 for line in tailscale_lines(ts, port):
                     log.info(line)
@@ -1516,7 +1541,7 @@ def _watch_tailscale(srv):
                     write_link_page(srv.token, port, ts=ts)
                 last = key
         except Exception:
-            log.exception("Грешка при проверката на Tailscale")
+            log.exception("Error while checking Tailscale")
             ts = None
         time.sleep(TAILSCALE_CHECK_SECONDS if ts is not None else TAILSCALE_INSTALL_CHECK_SECONDS)
 
@@ -1526,7 +1551,7 @@ def _watch_stop(srv):
         time.sleep(1)
         if os.path.exists(STOP_FLAG):
             _remove(STOP_FLAG)
-            log.info("Спиране на сървъра за телефона по заявка (phone_app.py --stop).")
+            log.info("Stopping the phone server on request (phone_app.py --stop).")
             srv.shutdown()
             return
 
@@ -1535,14 +1560,14 @@ def serve(port=None, starter=launch_bot, on_ready=None, console=False) -> int:
     setup_logging(console)
     port = config.PHONE_PORT if port is None else port
     if not acquire_instance_lock(wait=2.0, name=LOCK_NAME):
-        log.info("Сървърът за телефона вече работи - втори не пускам.")
+        log.info("The phone server is already running - not starting a second one.")
         return 0
     token = load_token()
     _remove(STOP_FLAG)
     try:
         srv = make_server(config.PHONE_HOST, port, token, starter)
     except OSError as e:
-        log.error(f"Не мога да отворя порт {port}: {e}. Друга програма го ползва? Смени PHONE_PORT в config.py.")
+        log.error(f"Cannot open port {port}: {e}. Is another program using it? Change PHONE_PORT in config.py.")
         release_instance_lock(LOCK_NAME)
         return 2
     port = srv.server_address[1]
@@ -1550,12 +1575,13 @@ def serve(port=None, starter=launch_bot, on_ready=None, console=False) -> int:
     try:
         write_link_page(token, port)
     except Exception as e:
-        log.warning(f"Не мога да направя страницата с QR кода: {e}")
+        log.warning(f"Cannot make the page with the QR code: {e}")
     threading.Thread(target=_watch_stop, args=(srv,), daemon=True).start()
     threading.Thread(target=_watch_tailscale, args=(srv,), daemon=True).start()
     addrs = local_addresses()
-    log.info(f"Сървърът за телефона работи на порт {port}. Адреси на компютъра: {', '.join(addrs) or 'няма мрежа'}. "
-             "QR кодът: \"AI Forest - телефон\" на работния плот.")
+    log.info(f"The phone server is running on port {port}. Addresses of the computer: "
+             f"{', '.join(addrs) or 'no network'}. "
+             "The QR code: \"AI Forest - phone\" on the desktop.")
     if on_ready:
         on_ready(srv)
     try:
@@ -1564,7 +1590,7 @@ def serve(port=None, starter=launch_bot, on_ready=None, console=False) -> int:
         srv.server_close()
         remove_pid("phone_app")
         release_instance_lock(LOCK_NAME)
-        log.info("Сървърът за телефона спря.")
+        log.info("The phone server stopped.")
     return 0
 
 
@@ -1585,7 +1611,8 @@ def qr_svg(text):
 def _qr_figure(url, label):
     svg = qr_svg(url)
     qr = (f'<div class="qr">{svg}</div>' if svg else
-          '<p class="warn">Няма пакета qrcode (python install_requirements.py). Въведи адреса ръчно.</p>')
+          '<p class="warn">@[There is no qrcode package (python install_requirements.py). Type the address by '
+          'hand.]</p>')
     return f'<figure>{qr}<figcaption><b>{html.escape(label)}</b><br><code>{html.escape(url)}</code></figcaption></figure>'
 
 
@@ -1597,53 +1624,57 @@ def write_link_page(token, port, warning_lines=None, ts=False):
     lan = [(u, a) for u, a in phone_urls(token, port) if not is_tailscale(a)]
     warning = ""
     if warning_lines:
-        warning = ('<div class="warn"><b>Първо това:</b><br>' + "<br>".join(html.escape(x) for x in warning_lines)
-                   + "</div>")
+        warning = ('<div class="warn"><b>@[First this:]</b><br>'
+                   + "<br>".join(html.escape(say(x)) for x in warning_lines) + "</div>")
     sections = []
     if stable:
         phones = ts.get("phones") or []
         if phones:
-            phone_note = "Телефон в Tailscale: " + ", ".join(
-                f"{p['name']} ({'на линия' if p['online'] else 'изключен'})" for p in phones) + "."
+            phone_note = "@[Phone in Tailscale:] " + ", ".join(
+                f"{p['name']} ({'@[reachable]' if p['online'] else '@[switched off]'})" for p in phones) + "."
         else:
-            phone_note = ("В Tailscale профила още няма телефон: инсталирай Tailscale на телефона и влез със същия "
-                          "профил.")
+            phone_note = say("There is no phone in the Tailscale profile yet: install Tailscale on the phone and "
+                             "log in with the same profile.")
         hosts = stable_hosts(ts)
         fallback = ""
         if len(hosts) > 1:
-            fallback = (f'<p class="muted">Ако името не се отваря, същото с номер: '
+            fallback = (f'<p class="muted">@[If the name does not open, the same with a number:] '
                         f'<code>{html.escape(f"http://{hosts[1]}:{port}/{token}/")}</code></p>')
         sections.append(
-            '<section class="main"><h2>Навсякъде</h2>'
-            '<p>Работи през домашната Wi-Fi, мобилни данни или всяка друга мрежа. Адресът не се сменя, дори рутерът '
-            'да даде друг IP на компютъра. На телефона Tailscale трябва да е включен, със същия профил.</p>'
-            + _qr_figure(stable, "Постоянен адрес (Tailscale)")
+            '<section class="main"><h2>@[Everywhere]</h2>'
+            '<p>@[It works over the home Wi-Fi, mobile data or any other network. The address does not change, '
+            'even if the router gives the computer another IP. Tailscale must be on on the phone, with the same '
+            'profile.]</p>'
+            + _qr_figure(stable, "@[Permanent address (Tailscale)]")
             + f"<p>{html.escape(phone_note)}</p>{fallback}</section>")
     else:
-        note = "".join(f'<p class="muted">{html.escape(x)}</p>' for x in tailscale_lines(ts, port)) if ts else ""
+        note = "".join(f'<p class="muted">{html.escape(say(x))}</p>' for x in tailscale_lines(ts, port)) if ts else ""
         sections.append(
-            '<section class="setup"><h2>За да работи навсякъде</h2>'
-            "<p>Сега телефонът вижда бота само в домашната Wi-Fi мрежа, а адресът зависи от IP-то, което рутерът "
-            "дава на компютъра. С Tailscale (безплатно, криптирано, компютърът не се отваря към интернет) адресът "
-            "става постоянен и работи и през мобилни данни:</p><ol>"
-            "<li>На компютъра: <b>tailscale.com/download</b>, инсталирай и влез (Google, Apple или Microsoft профил).</li>"
-            "<li>На телефона: <b>Tailscale</b> от App Store / Google Play, влез със <b>същия профил</b> и разреши VPN.</li>"
-            '<li>Отвори пак "AI Forest - телефон" (или изчакай минута и обнови тази страница): тук ще се появи '
-            'кодът "Навсякъде".</li></ol>' + note + "</section>")
+            '<section class="setup"><h2>@[To make it work everywhere]</h2>'
+            "<p>@[Now the phone sees the bot only in the home Wi-Fi network, and the address depends on the IP that "
+            "the router gives the computer. With Tailscale (free, encrypted, the computer is not opened to the "
+            "internet) the address becomes permanent and works over mobile data too:]</p><ol>"
+            "<li>@[On the computer:] <b>tailscale.com/download</b>, "
+            "@[install it and log in (a Google, Apple or Microsoft profile).]</li>"
+            "<li>@[On the phone:] <b>Tailscale</b> @[from the App Store / Google Play, log in with] "
+            "<b>@[the same profile]</b> @[and allow the VPN.]</li>"
+            "<li>@[Open 'AI Forest - phone' again (or wait a minute and refresh this page): "
+            "the code 'Everywhere' will appear here.]</li></ol>" + note + "</section>")
     if lan:
         url, _ = lan[0]
         others = "".join(f"<li><code>{html.escape(u)}</code></li>" for u, _ in lan[1:])
         sections.append(
-            f'<section><h2>{"Само у дома" if stable else "Засега: само у дома"}</h2>'
-            "<p>Телефонът трябва да е в същата Wi-Fi мрежа като компютъра. Този адрес се сменя, ако рутерът даде "
-            "друг IP на компютъра.</p>" + _qr_figure(url, "В домашната Wi-Fi мрежа")
-            + (f"<p>Ако не работи, опитай някой от тези:</p><ul>{others}</ul>" if others else "") + "</section>")
+            f'<section><h2>{"@[Only at home]" if stable else "@[For now: only at home]"}</h2>'
+            "<p>@[The phone must be in the same Wi-Fi network as the computer. This address changes if the router "
+            "gives the computer another IP.]</p>" + _qr_figure(url, "@[In the home Wi-Fi network]")
+            + (f"<p>@[If it does not work, try one of these:]</p><ul>{others}</ul>" if others else "") + "</section>")
     elif not stable:
-        sections.append('<p class="warn">Компютърът няма мрежа в момента. Свържи го с Wi-Fi или кабел и пусни пак.</p>')
-    add_home = "постоянния адрес" if stable else "я"
+        sections.append('<p class="warn">@[The computer has no network at the moment. Connect it to Wi-Fi or a cable '
+                        'and start this again.]</p>')
+    add_home = "@[the permanent address]" if stable else "@[it]"
     page = f"""<!doctype html>
 <html lang="bg"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>AI Forest в телефона</title>
+<title>@[AI Forest on the phone]</title>
 <style>
 body{{font:16px/1.5 -apple-system,"Segoe UI",Roboto,Arial,sans-serif;background:#f2f5f3;color:#13201a;margin:0;padding:24px}}
 main{{max-width:760px;margin:0 auto;background:#fff;border:1px solid #e1e8e3;border-radius:18px;padding:24px 28px}}
@@ -1657,27 +1688,27 @@ code{{font-size:13px;background:#f2f5f3;padding:2px 5px;border-radius:5px;word-b
 li{{margin:6px 0}} .warn{{background:#fef3c7;color:#854d0e;padding:10px 12px;border-radius:10px;margin:0 0 16px}}
 .muted{{color:#5b6c62;font-size:14px}}
 </style></head><body><main>
-<h1>AI Forest в телефона</h1>
-<p class="lead">Насочи камерата на телефона към кода и натисни линка, който се появи.</p>
+<h1>@[AI Forest on the phone]</h1>
+<p class="lead">@[Point the phone's camera at the code and tap the link that appears.]</p>
 {warning}
 {''.join(sections)}
 <ol>
-<li>Когато страницата се отвори, сложи {add_home} на началния екран и ще се отваря като приложение:
-iPhone (Safari): бутона за споделяне, после "Добави към началния екран";
-Android (Chrome): менюто с трите точки, после "Добави към началния екран".</li>
-<li>Ако телефонът не може да отвори страницата: на компютъра Windows Security, Firewall &amp; network protection,
-Allow an app through firewall, Change settings и разреши Python (pythonw.exe) за Private. Tailscale е частна
-(Private) мрежа; ако домашната Wi-Fi е отбелязана като Public, за домашния адрес отметни и Public.</li>
-<li>Телефонът само гледа и спира или пуска бота. Не може да търгува, да смени DRY RUN или да разреши реална сметка.</li>
-<li>Адресът съдържа ключ, който е като парола: не го показвай на други хора. Нов ключ (старата връзка спира):
+<li>@[When the page opens, put] {add_home} @[on the home screen and it will open like an app:]
+@[iPhone (Safari): the share button, then 'Add to Home Screen';]
+@[Android (Chrome): the menu with the three dots, then 'Add to Home screen'.]</li>
+<li>@[If the phone cannot open the page: on the computer Windows Security, Firewall and network protection,]
+@[Allow an app through firewall, Change settings and allow Python (pythonw.exe) for Private. Tailscale is a private]
+@[(Private) network; if the home Wi-Fi is marked as Public, tick Public too for the home address.]</li>
+<li>@[The phone only watches and stops or starts the bot. It cannot trade, change DRY RUN or allow a real account.]</li>
+<li>@[The address contains a key that is like a password: do not show it to other people. A new key (the old link stops):]
 <code>python phone_app.py --new-token</code>.</li>
 </ol>
-<p class="muted">Сървърът работи на порт {port} на компютъра {html.escape(socket.gethostname())}. Страницата е направена
-на {datetime.now():%d.%m.%Y %H:%M}.</p>
+<p class="muted">@[The server is running on port] {port} @[on the computer] {html.escape(socket.gethostname())}. @[The page was made]
+@[on] {datetime.now():%d.%m.%Y %H:%M}.</p>
 </main></body></html>
 """
     with open(config.PHONE_LINK_FILE, "w", encoding="utf-8") as f:
-        f.write(page)
+        f.write(fill(page))
     return config.PHONE_LINK_FILE
 
 
@@ -1736,7 +1767,7 @@ def firewall_status():
                            timeout=90, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
         data = parse_json_object(r.stdout)
     except Exception:
-        log.exception("Проверката на защитната стена не успя")
+        log.exception("The check of the firewall did not succeed")
         return None
     if not isinstance(data, dict):
         return None
@@ -1753,15 +1784,15 @@ def _covers(rule, category):
 
 
 def firewall_verdict(data):
-    """("ok" | "blocked" | "no_rule" | "unknown", [lines with an explanation in Bulgarian])."""
+    """("ok" | "blocked" | "no_rule" | "unknown", [lines with an explanation])."""
     if not data:
-        return "unknown", ["Защитна стена: не успях да я проверя. Ако телефонът не отваря страницата, виж "
-                           "стъпките на страницата с QR кода."]
+        return "unknown", ["Firewall: could not check it. If the phone does not open the page, see "
+                           "the steps on the page with the QR code."]
     if not data.get("total"):  # not a single rule can be read: so the check failed, not that there are none
-        return "unknown", ["Защитна стена: не успях да прочета правилата ѝ."]
+        return "unknown", ["Firewall: could not read its rules."]
     profiles = [p for p in data["profiles"] if p.get("Category")]
     if not profiles:
-        return "unknown", ["Защитна стена: компютърът не е свързан с мрежа в момента."]
+        return "unknown", ["Firewall: the computer is not connected to a network at the moment."]
     fw = {f.get("Name"): f for f in data["firewall"]}
     rules = [r for r in data["rules"] if r.get("Program") == data["program"] and r.get("Direction") == "Inbound"
              and r.get("Enabled") == "True"]
@@ -1769,28 +1800,28 @@ def firewall_verdict(data):
     order = {"ok": 0, "unknown": 1, "no_rule": 2, "blocked": 3}
     for p in profiles:
         cat = CATEGORY.get(p["Category"], p["Category"])
-        kind = {"Private": "частна", "Public": "обществена", "Domain": "домейн"}.get(cat, cat)
+        kind = {"Private": "private", "Public": "public", "Domain": "domain"}.get(cat, cat)
         name = p.get("Name") or p.get("Alias") or "?"
         prof = fw.get(cat, {})
         if prof.get("Enabled") == "False" or prof.get("DefaultInbound") == "Allow":
-            verdict, text = "ok", "защитната стена не спира входящи връзки"
+            verdict, text = "ok", "the firewall does not stop incoming connections"
         elif any(r.get("Action") == "Block" and _covers(r, cat) for r in rules):
-            verdict, text = "blocked", "Python е БЛОКИРАН - телефонът няма да се свърже"
+            verdict, text = "blocked", "Python is BLOCKED - the phone will not connect"
         elif any(r.get("Action") == "Allow" and _covers(r, cat) for r in rules):
-            verdict, text = "ok", "Python е разрешен"
+            verdict, text = "ok", "Python is allowed"
         else:
-            verdict, text = "no_rule", "Python още не е разрешен - телефонът няма да се свърже"
-        lines.append(f"Защитна стена, мрежа \"{name}\" ({kind}, {p.get('Alias', '')}): {text}.")
+            verdict, text = "no_rule", "Python is not allowed yet - the phone will not connect"
+        lines.append(f"Firewall, network \"{name}\" ({kind}, {p.get('Alias', '')}): {text}.")
         if order[verdict] > order[worst]:
             worst = verdict
     if worst in ("blocked", "no_rule"):
         public = any(CATEGORY.get(p["Category"]) == "Public" for p in profiles)
-        lines.append("Как се оправя (на компютъра, веднъж): Windows Security, Firewall & network protection, "
-                     "Allow an app through firewall, Change settings. Намери Python (pythonw.exe) и отметни "
-                     "Private (ако го няма: Allow another app, Browse, " + data["program"] + ").")
+        lines.append("How to fix it (on the computer, once): Windows Security, Firewall & network protection, "
+                     "Allow an app through firewall, Change settings. Find Python (pythonw.exe) and tick "
+                     "Private (if it is not there: Allow another app, Browse, " + data["program"] + ").")
         if public:
-            lines.append("Мрежата е отбелязана като обществена (Public): по-добре я направи частна (Settings, "
-                         "Network & internet, Wi-Fi, името на мрежата, Network profile type: Private).")
+            lines.append("The network is marked as Public: it is better to make it private (Settings, "
+                         "Network & internet, Wi-Fi, the name of the network, Network profile type: Private).")
     return worst, lines
 
 
@@ -1895,18 +1926,18 @@ def check(port) -> int:
 
     token = load_token(create=False)
     if token is None:
-        say("Сървърът за телефона още не е пускан (няма ключ). Пусни: python phone_app.py --link")
+        say("The phone server has not been started yet (there is no key). Run: python phone_app.py --link")
         code = 1
     else:
         try:
             data = ping(port, token, timeout=5)
             bot = data.get("bot") or {}
-            say(f"Сървърът за телефона работи на порт {port}. Ботът: {data['state']}.")
-            say(f"Сметки в статуса: {', '.join(a['name'] for a in bot.get('accounts', [])) or 'няма'}; "
-                f"събития: {len(bot.get('events', []))}.")
-            for url, addr in phone_urls("<ключ>", port):
+            say(f"The phone server is running on port {port}. The bot: {data['state']}.")
+            say(f"Accounts in the status: {', '.join(a['name'] for a in bot.get('accounts', [])) or 'none'}; "
+                f"events: {len(bot.get('events', []))}.")
+            for url, addr in phone_urls("<key>", port):
                 if not is_tailscale(addr):
-                    say(f"Адрес у дома (същата Wi-Fi мрежа): {url}")
+                    say(f"Address at home (the same Wi-Fi network): {url}")
             for line in tailscale_lines(tailscale_info(), port):
                 say(line)
             verdict, lines_fw = firewall_verdict(firewall_status())
@@ -1914,7 +1945,7 @@ def check(port) -> int:
                 say(line)
             code = 0 if verdict in ("ok", "unknown") else 4
         except Exception as e:
-            say(f"Сървърът за телефона не отговаря на порт {port} ({e}). Пусни: python phone_app.py --link")
+            say(f"The phone server is not answering on port {port} ({e}). Run: python phone_app.py --link")
             code = 1
     os.makedirs(config.LOG_DIR, exist_ok=True)
     with open(CHECK_REPORT, "w", encoding="utf-8") as f:
@@ -1925,20 +1956,20 @@ def check(port) -> int:
 def show_link(port) -> int:
     token = load_token()
     if not panel_running():
-        print("Пускам сървъра за телефона...", flush=True)
+        print("Starting the phone server...", flush=True)
         launch_panel(port)
         if wait_up(port, token) is None:
-            print(f"Сървърът не тръгна. Виж {LOG_FILE}.")
+            print(f"The server did not start. See {LOG_FILE}.")
             return 1
     ts = tailscale_info()
     for line in tailscale_lines(ts, port):
         print(line, flush=True)
-    print("Проверявам защитната стена на Windows...", flush=True)
+    print("Checking the Windows firewall...", flush=True)
     verdict, lines = firewall_verdict(firewall_status())
     for line in lines:
         print(line, flush=True)
     path = write_link_page(token, port, lines if verdict in ("blocked", "no_rule") else None, ts=ts)
-    print(f"QR кодът за телефона: {path}", flush=True)
+    print(f"The QR code for the phone: {path}", flush=True)
     open_file(path)
     return 0
 
@@ -1985,7 +2016,7 @@ def open_in_browser(url, browser=""):
         if exe:
             subprocess.Popen([exe, url], close_fds=True)
             return "chrome"
-        print("Google Chrome не е намерен: отварям в браузъра по подразбиране.", flush=True)
+        print("Google Chrome was not found: opening in the default browser.", flush=True)
     import webbrowser
     webbrowser.open(url)
     return "default"
@@ -1998,31 +2029,31 @@ def open_city(port, if_closed=False, browser=None) -> int:
     browser = getattr(config, "CITY_BROWSER", "") if browser is None else browser
     token = load_token()
     if if_closed and wait_up(port, token, 30) is None and panel_running():
-        print(f"Сървърът за телефона не отговаря. Виж {LOG_FILE}.")
+        print(f"The phone server is not answering. See {LOG_FILE}.")
         return 1
     if not panel_running():
-        print("Пускам сървъра за телефона...", flush=True)
+        print("Starting the phone server...", flush=True)
         launch_panel(port)
         if wait_up(port, token) is None:
-            print(f"Сървърът не тръгна. Виж {LOG_FILE}.")
+            print(f"The server did not start. See {LOG_FILE}.")
             return 1
     if if_closed and city_open_already(port, token):
-        print("3D градът вече е отворен на компютъра.", flush=True)
+        print("The 3D city is already open on the computer.", flush=True)
         return 0
     open_in_browser(f"http://127.0.0.1:{port}/{token}/city", browser)
     return 0
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description="Ботът в телефона: уеб сървър за телефона на този компютър")
+    parser = argparse.ArgumentParser(description="The bot on the phone: a web server for the phone on this computer")
     group = parser.add_mutually_exclusive_group()
-    group.add_argument("--link", action="store_true", help="покажи QR кода за телефона")
-    group.add_argument("--check", action="store_true", help="провери, че сървърът отговаря")
-    group.add_argument("--stop", action="store_true", help="спри сървъра")
-    group.add_argument("--new-token", action="store_true", help="нов ключ (старата връзка спира да работи)")
-    group.add_argument("--city", action="store_true", help="отвори 3D града в браузъра на компютъра")
-    parser.add_argument("--if-closed", action="store_true", help="с --city: само ако градът още не е отворен")
-    parser.add_argument("--chrome", action="store_true", help="с --city: отвори го в Google Chrome")
+    group.add_argument("--link", action="store_true", help="show the QR code for the phone")
+    group.add_argument("--check", action="store_true", help="check that the server answers")
+    group.add_argument("--stop", action="store_true", help="stop the server")
+    group.add_argument("--new-token", action="store_true", help="a new key (the old link stops working)")
+    group.add_argument("--city", action="store_true", help="open the 3D city in the computer's browser")
+    parser.add_argument("--if-closed", action="store_true", help="with --city: only if the city is not open yet")
+    parser.add_argument("--chrome", action="store_true", help="with --city: open it in Google Chrome")
     parser.add_argument("--port", type=int, default=config.PHONE_PORT, help=argparse.SUPPRESS)
     args = parser.parse_args()
     if args.link:
@@ -2033,15 +2064,16 @@ def main() -> int:
         return check(args.port)
     if args.stop:
         ok = stop_panel()
-        print("Сървърът за телефона е спрян." if ok else "Сървърът за телефона не спря. Спри pythonw.exe от Task Manager.")
+        print("The phone server is stopped." if ok else "The phone server did not stop. Stop pythonw.exe from Task "
+                                                        "Manager.")
         return 0 if ok else 1
     if args.new_token:
         running = panel_running()
         if running and not stop_panel():
-            print("Не мога да спра сървъра. Спри pythonw.exe от Task Manager и опитай пак.")
+            print("Cannot stop the server. Stop pythonw.exe from Task Manager and try again.")
             return 1
         new_token()
-        print("Нов ключ: старата връзка в телефона вече не работи. Сканирай новия QR код.")
+        print("New key: the old link on the phone no longer works. Scan the new QR code.")
         return show_link(args.port)
     if not getattr(config, "PHONE_APP", True):
         return 0

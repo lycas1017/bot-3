@@ -73,7 +73,7 @@ def send_telegram(text, token=None, chat=None):
                   {"chat_id": chat, "text": text[:4000], "disable_web_page_preview": "true"})
         return bool(r.get("ok"))
     except Exception as e:  # no internet / wrong token: the notification stays on the phone
-        log.warning(f"Telegram: съобщението не се изпрати ({str(e)[:150]}).")
+        log.warning(f"Telegram: the message was not sent ({str(e)[:150]}).")
         return False
 
 
@@ -110,7 +110,7 @@ def notify(text, kind="alert", title=None, now=None, telegram=True, dedupe_secon
             notes.append({"ts": int(now), "kind": kind, "title": title or "", "text": text})
             _write_notes(notes)
         except OSError as e:
-            log.warning(f"notifications.json не се записа ({e}).")
+            log.warning(f"notifications.json was not written ({e}).")
     if telegram and getattr(config, "TELEGRAM_NOTIFY", True) and all(telegram_creds()):
         msg = f"{title}\n{text}" if title else text
         threading.Thread(target=send_telegram, args=(f"AI Forest: {msg}",), daemon=True).start()
@@ -126,13 +126,13 @@ def telegram_setup(token, env_path=None):
     Returns (ok, text); on success it saves TELEGRAM_BOT_TOKEN and TELEGRAM_CHAT_ID to .env."""
     token = str(token or "").strip()
     if not token or ":" not in token or len(token) > 100:
-        return False, "Това не прилича на токен от @BotFather (напр. 123456789:AA...)."
+        return False, "This does not look like a token from @BotFather (e.g. 123456789:AA...)."
     try:
         me = _get(f"https://api.telegram.org/bot{token}/getMe")
     except Exception:
-        return False, "Telegram не прие токена (или няма интернет)."
+        return False, "Telegram did not accept the token (or there is no internet)."
     if not me.get("ok"):
-        return False, "Telegram не прие токена."
+        return False, "Telegram did not accept the token."
     try:
         upd = _get(f"https://api.telegram.org/bot{token}/getUpdates")
     except Exception:
@@ -140,12 +140,12 @@ def telegram_setup(token, env_path=None):
     chats = [u.get("message", {}).get("chat", {}).get("id") for u in upd.get("result", []) if u.get("message")]
     chats = [c for c in chats if c]
     if not chats:
-        name = me.get("result", {}).get("username", "бота")
-        return False, f"Токенът е верен. Сега отвори @{name} в Telegram, натисни Start и пак запиши."
+        name = me.get("result", {}).get("username", "the bot")
+        return False, f"The token is correct. Now open @{name} in Telegram, press Start and save again."
     chat = str(chats[-1])
     save_env({"TELEGRAM_BOT_TOKEN": token, "TELEGRAM_CHAT_ID": chat}, env_path)
-    send_telegram("AI Forest: известията работят. Тук ще идват отчетите и предупрежденията.", token, chat)
-    return True, "Готово: известията ще идват в Telegram."
+    send_telegram("AI Forest: the notifications work. The reports and the warnings will come here.", token, chat)
+    return True, "Done: the notifications will come in Telegram."
 
 
 def save_env(values, env_path=None):

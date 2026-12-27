@@ -434,9 +434,9 @@ class Notes(TmpLogs):
         os.environ.pop("TELEGRAM_CHAT_ID", None)
 
 
-def trade(robot, opened, pnl, mode="демо", minutes=10):
+def trade(robot, opened, pnl, mode="demo", minutes=10):
     return {"robot": robot, "market": "XAUUSD", "mode": mode, "side": "BUY", "opened": opened,
-            "closed": opened + timedelta(minutes=minutes), "pnl": pnl, "sim": mode == "симулация", "why": ""}
+            "closed": opened + timedelta(minutes=minutes), "pnl": pnl, "sim": mode == "simulation", "why": ""}
 
 
 class Reports(TmpLogs):
@@ -447,7 +447,7 @@ class Reports(TmpLogs):
 
     def test_day_and_replay_lines(self):
         day = [trade("GOLD TREND", datetime(2026, 12, 8, 11), 300), trade("GOLD ORB", datetime(2026, 12, 8, 17), -150),
-               trade("GOLD ORB", datetime(2026, 12, 8, 18), 99, mode="симулация")]
+               trade("GOLD ORB", datetime(2026, 12, 8, 18), 99, mode="simulation")]
         lines = bot_reports.day_lines(day)
         self.assertIn("+$150 from 2 trades", lines[0])
         vs = bot_reports.session_vs_replay(day, {"sessions": {"london": {"avg_pnl": 200, "trades": 3.0, "red_pct": 50}}})

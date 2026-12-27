@@ -21,10 +21,10 @@ def _safe_destination(name):
     """Validates the ZIP path and returns its parts and a target path inside the bot's folder."""
     normalized = name.replace("\\", "/")
     if not normalized or "\x00" in normalized or normalized.startswith("/") or ":" in normalized:
-        raise RuntimeError(f"непозволен път в архива: {name}")
+        raise RuntimeError(f"path not allowed in the archive: {name}")
     parts = normalized.rstrip("/").split("/")
     if not parts or any(part in ("", ".", "..") for part in parts):
-        raise RuntimeError(f"непозволен път в архива: {name}")
+        raise RuntimeError(f"path not allowed in the archive: {name}")
 
     root = os.path.realpath(HERE)
     dst = os.path.realpath(os.path.join(root, *parts))
@@ -33,7 +33,7 @@ def _safe_destination(name):
     except ValueError:
         inside = False
     if not inside:
-        raise RuntimeError(f"пътят излиза от папката на бота: {name}")
+        raise RuntimeError(f"the path leaves the bot's folder: {name}")
     return parts, dst
 
 
@@ -50,7 +50,7 @@ def main():
                     continue
                 key = os.path.normcase(dst)
                 if key in seen:
-                    raise RuntimeError(f"повтарящ се път в архива: {info.filename}")
+                    raise RuntimeError(f"repeated path in the archive: {info.filename}")
                 seen.add(key)
                 prepared.append((info, parts, dst))
 
@@ -68,10 +68,10 @@ def main():
                     shutil.copyfileobj(src, out)
                 os.replace(tmp, dst)
                 lines.append(f"OK {name}")
-        lines.append("ГОТОВО: всички файлове са сменени.")
+        lines.append("DONE: all files are replaced.")
         code = 0
     except Exception as e:
-        lines.append(f"ГРЕШКА: {e!r}")
+        lines.append(f"ERROR: {e!r}")
         code = 1
     with open(LOG, "w", encoding="utf-8") as f:
         f.write("\n".join(lines) + "\n")

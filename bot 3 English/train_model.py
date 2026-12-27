@@ -38,7 +38,7 @@ def train(df):
 
     split = int(len(df) * config.TRAIN_TEST_SPLIT)
     if split <= config.LABEL_HORIZON or split >= len(df):
-        raise SystemExit("Твърде малко данни за обучение и тест - увеличи TRAIN_BARS в config.py.")
+        raise SystemExit("Too little data for training and testing - increase TRAIN_BARS in config.py.")
     # The label of each row looks LABEL_HORIZON bars ahead. We remove the last
     # such rows from the training, so that they do not "peek" into the test period.
     train_end = split - config.LABEL_HORIZON
@@ -46,8 +46,8 @@ def train(df):
     y_train, y_test = y.iloc[:train_end], y.iloc[split:]
     test_start = df.index[split]
 
-    print(f"Трениращи редове: {len(X_train)} | Тестови редове: {len(X_test)} (от {test_start})")
-    print("Разпределение на етикетите (трениране):")
+    print(f"Training rows: {len(X_train)} | Test rows: {len(X_test)} (from {test_start})")
+    print("Distribution of the labels (training):")
     print(y_train.value_counts())
 
     scaler = StandardScaler()
@@ -65,37 +65,37 @@ def train(df):
     model.fit(X_train_scaled, y_train)
 
     preds = model.predict(X_test_scaled)
-    print("\n--- Резултати на ТЕСТОВИЯ (невиждан) сет ---")
+    print("\n--- Results on the TEST (unseen) set ---")
     print(classification_report(y_test, preds, zero_division=0))
-    print("Матрица на объркване (редове=реално, колони=предсказано), ред/кол ред: [-1, 0, 1]:")
+    print("Confusion matrix (rows=actual, columns=predicted), row/col order: [-1, 0, 1]:")
     print(confusion_matrix(y_test, preds, labels=[-1, 0, 1]))
 
     # Does the model have an "edge"? Compare the accuracy of its signals with the random level
     # (how often this label occurs at all in the test period).
-    print("\nПроверка за edge (точност на сигналите срещу случайно познаване):")
+    print("\nCheck for an edge (precision of the signals against random guessing):")
     for cls, name in ((1, "BUY"), (-1, "SELL")):
         picked = preds == cls
         base = (y_test == cls).mean()
         if picked.any():
             precision = (y_test[picked] == cls).mean()
-            verdict = "по-добре от случайното" if precision > base + 0.03 else "НЕ е по-добре от случайното"
-            print(f"  {name}: {precision:.2f} срещу {base:.2f} -> {verdict}")
+            verdict = "better than random" if precision > base + 0.03 else "NOT better than random"
+            print(f"  {name}: {precision:.2f} against {base:.2f} -> {verdict}")
         else:
-            print(f"  {name}: моделът не дава такива сигнали в теста (случайно ниво {base:.2f})")
+            print(f"  {name}: the model gives no such signals in the test (random level {base:.2f})")
 
     return model, scaler, test_start
 
 
 def main():
-    print(f"Тегля данни: {config.SYMBOL}, {config.TRAIN_BARS} свещи...")
+    print(f"Downloading data: {config.SYMBOL}, {config.TRAIN_BARS} bars...")
     df = load_data()
-    print(f"Заредени {len(df)} затворени свещи от {df.index[0]} до {df.index[-1]}")
+    print(f"Loaded {len(df)} closed bars from {df.index[0]} to {df.index[-1]}")
 
     model, scaler, test_start = train(df)
 
     save_model_bundle(model, scaler, test_start)
-    print(f"\nМоделът е запазен в {config.MODEL_PATH}")
-    print("Следваща стъпка: python backtest.py - за да видиш как се държи на исторически данни.")
+    print(f"\nThe model is saved in {config.MODEL_PATH}")
+    print("Next step: python backtest.py - to see how it behaves on historical data.")
 
 
 if __name__ == "__main__":

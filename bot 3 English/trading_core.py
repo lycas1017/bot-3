@@ -75,7 +75,7 @@ def compute_signal(model, scaler, df) -> Signal:
 
 def format_signal(sig: Signal) -> str:
     conf = ", ".join(f"{SIDE_NAMES[k]}: {v:.2f}" for k, v in sorted(sig.probs.items()))
-    return f"Свещ {sig.bar_time} | Сигнал={SIDE_NAMES[sig.side]} | увереност=({conf}) | ATR={sig.atr:.5f}"
+    return f"Bar {sig.bar_time} | Signal={SIDE_NAMES[sig.side]} | confidence=({conf}) | ATR={sig.atr:.5f}"
 
 
 def trade_side(sig: Signal, threshold: float):
@@ -174,18 +174,20 @@ def fit_stops(info, tick, is_buy, lot, sl_dist, tp_dist, *, stale=False, max_wid
     d = int(getattr(info, "digits", 2) or 2)
     limit = float(getattr(config, "MAX_STOP_WIDEN", 2.0) if max_widen is None else max_widen)
     if f > limit:
-        return 0.0, sl_dist, tp_dist, (f"стопът е твърде близо до цената: брокерът иска поне {need_sl:.{d}f}, "
-                                      f"сделката дава {sl_dist:.{d}f} (x{f:.1f}, лимитът е x{limit:g}) - пропускам")
+        return 0.0, sl_dist, tp_dist, ("the stop is too close to the price: the broker wants at least "
+                                       f"{need_sl:.{d}f}, "
+                                       f"the trade has {sl_dist:.{d}f} (x{f:.1f}, the limit is x{limit:g}) - skipping")
     step = float(getattr(info, "volume_step", 0) or 0.01)
     vmin = float(getattr(info, "volume_min", 0) or step)
     new_lot = math.floor(lot / f / step + 1e-9) * step
     new_lot = volume_floor(new_lot, step)
     if new_lot < vmin - 1e-9:
-        return 0.0, sl_dist, tp_dist, (f"стопът трябва да е x{f:.2f} по-далеч, а тогава лотът пада под "
-                                      f"минималния ({vmin:g}) - пропускам")
-    return new_lot, sl_dist * f, tp_dist * f, (f"SL/TP са отдалечени x{f:.2f} (брокерът иска стоп поне "
-                                              f"{need_sl:.{d}f} от цената), лот {lot:g} -> {new_lot:g}: загубата "
-                                              "при SL и печалбата при TP в пари остават същите")
+        return 0.0, sl_dist, tp_dist, (f"the stop must be x{f:.2f} further away, and then the lot falls below the "
+                                       f"minimum ({vmin:g}) - skipping")
+    return new_lot, sl_dist * f, tp_dist * f, (f"SL/TP are moved x{f:.2f} further away (the broker wants the stop "
+                                               "at least "
+                                               f"{need_sl:.{d}f} from the price), lot {lot:g} -> {new_lot:g}: the loss "
+                                               "at SL and the profit at TP in money stay the same")
 
 
 def both_ways_stops(symbol, info, tick, price, is_buy, sl_dist, tp_dist):
@@ -213,9 +215,9 @@ def both_ways_stops(symbol, info, tick, price, is_buy, sl_dist, tp_dist):
     else:
         need_sl, need_tp = high - price + level + pad, price - low + level + pad
     f = max(1.0, need_sl / sl_dist if sl_dist > 0 else 1.0, need_tp / tp_dist if tp_dist > 0 else 1.0)
-    return f, (f"bid/ask {bid}/{ask}, last {last or '-'}, последна свещ {ref or '-'}, цена {price}, стоп ниво "
-               f"{level:g}: SL поне "
-               f"{need_sl:.{int(getattr(info, 'digits', 2) or 2)}f}, TP поне "
+    return f, (f"bid/ask {bid}/{ask}, last {last or '-'}, last bar {ref or '-'}, price {price}, stop level "
+               f"{level:g}: SL at least "
+               f"{need_sl:.{int(getattr(info, 'digits', 2) or 2)}f}, TP at least "
                f"{need_tp:.{int(getattr(info, 'digits', 2) or 2)}f}")
 
 
@@ -224,20 +226,20 @@ def close_position(pos, *, deviation, comment="ai-close", expected_identity=None
     -> {'status': 'done' | 'error', 'price', 'text', 'retcode'}"""
     info, tick = mt5.symbol_info(pos.symbol), mt5.symbol_info_tick(pos.symbol)
     if info is None or tick is None:
-        return {"status": "error", "text": f"няма цена за {pos.symbol}", "retcode": None}
+        return {"status": "error", "text": f"no price for {pos.symbol}", "retcode": None}
     buy = pos.type == mt5.POSITION_TYPE_BUY
     req = {"action": mt5.TRADE_ACTION_DEAL, "symbol": pos.symbol, "volume": float(pos.volume),
            "type": mt5.ORDER_TYPE_SELL if buy else mt5.ORDER_TYPE_BUY, "position": pos.ticket,
            "price": tick.bid if buy else tick.ask, "deviation": deviation, "magic": pos.magic,
            "comment": comment[:31], "type_time": mt5.ORDER_TIME_GTC, "type_filling": pick_filling_mode(info)}
     if expected_identity is not None and not _account_matches(expected_identity, expected_kind):
-        return {"status": "error", "text": "активната MT5 сметка се смени; отказах затварянето", "retcode": None}
+        return {"status": "error", "text": "the active MT5 account changed; the closing was refused", "retcode": None}
     res = mt5.order_send(req)
     if res is None or res.retcode not in (mt5.TRADE_RETCODE_DONE, mt5.TRADE_RETCODE_DONE_PARTIAL):
         code = getattr(res, "retcode", None)
         why = getattr(res, "comment", "") if res is not None else str(mt5.last_error())
-        return {"status": "error", "text": f"затварянето се провали ({code}: {why})", "retcode": code}
-    return {"status": "done", "price": float(res.price or req["price"]), "text": "затворена", "retcode": res.retcode}
+        return {"status": "error", "text": f"the closing failed ({code}: {why})", "retcode": code}
+    return {"status": "done", "price": float(res.price or req["price"]), "text": "closed", "retcode": res.retcode}
 
 
 def _deal_price(ticket):
@@ -269,10 +271,10 @@ def send_order(symbol, side, lot, sl_dist, tp_dist, *, dry_run, deviation, magic
             volume = kw.pop("volume", lot)
             journal.write(ec.journal_row(ctx=ctx, symbol=symbol, side=side, volume=volume, status=status, **kw))
         except Exception as e:  # the journal is secondary: it does not stop the order
-            log.warning(f"Дневникът на поръчките не се записа ({e}). Ботът продължава нормално.")
+            log.warning(f"The order journal is not being written ({e}). The bot goes on normally.")
 
     def account_changed():
-        text = "активната MT5 сметка се смени по време на проверката; поръчката е пропусната"
+        text = "the active MT5 account changed during the check; the order is skipped"
         log.error(text[0].upper() + text[1:] + ".")
         note("skipped", reason="account_changed", text=text)
         return {"status": "skipped", "reason": "account_changed", "text": text}
@@ -281,7 +283,7 @@ def send_order(symbol, side, lot, sl_dist, tp_dist, *, dry_run, deviation, magic
         return account_changed()
 
     if lot <= 0:
-        text = "лотът е 0 - пропускам поръчката (причината е в предупреждението по-горе)"
+        text = "the lot is 0 - skipping the order (the reason is in the warning above)"
         log.warning(text[0].upper() + text[1:] + ".")
         info = mt5.symbol_info(symbol)
         note("skipped", reason="lot", tick=mt5.symbol_info_tick(symbol), point=info.point if info else None, text=text)
@@ -290,7 +292,7 @@ def send_order(symbol, side, lot, sl_dist, tp_dist, *, dry_run, deviation, magic
     info = mt5.symbol_info(symbol)
     tick = mt5.symbol_info_tick(symbol)
     if info is None or tick is None:
-        text = f"няма symbol_info/tick за {symbol} ({mt5.last_error()}) - пропускам поръчката"
+        text = f"no symbol_info/tick for {symbol} ({mt5.last_error()}) - skipping the order"
         log.error(text)
         note("error", tick=tick, text=text)
         return {"status": "error", "text": text}
@@ -300,8 +302,8 @@ def send_order(symbol, side, lot, sl_dist, tp_dist, *, dry_run, deviation, magic
     # distance the broker allows; otherwise MT5 refuses the order (10016 Invalid stops).
     price, stale = stop_anchor(symbol, info, tick, is_buy)
     if stale:
-        log.warning(f"{symbol}: bid/ask {tick.bid}/{tick.ask} изостават от пазара ({price}) - "
-                    f"SL/TP се мерят от {price}.")
+        log.warning(f"{symbol}: bid/ask {tick.bid}/{tick.ask} are behind the market ({price}) - "
+                    f"SL/TP are measured from {price}.")
     fit_lot, fit_sl, fit_tp, fit_note = fit_stops(info, tick, is_buy, lot, sl_dist, tp_dist, stale=stale)
     if fit_lot <= 0:
         text = fit_note
@@ -330,7 +332,7 @@ def send_order(symbol, side, lot, sl_dist, tp_dist, *, dry_run, deviation, magic
     }
 
     d = info.digits
-    summary = f"{'BUY' if is_buy else 'SELL'} {lot} лота {symbol} @ {price:.{d}f} | SL={sl:.{d}f} TP={tp:.{d}f}"
+    summary = f"{'BUY' if is_buy else 'SELL'} {lot} lots {symbol} @ {price:.{d}f} | SL={sl:.{d}f} TP={tp:.{d}f}"
     seen = dict(tick=tick, point=info.point or info.trade_tick_size, digits=d, requested=price, sl=sl, tp=tp)
 
     if dry_run:
@@ -340,12 +342,12 @@ def send_order(symbol, side, lot, sl_dist, tp_dist, *, dry_run, deviation, magic
         t_done = time.time()
         ok = check is not None and check.retcode == 0
         if check is None:
-            verdict = f"order_check не отговори: {mt5.last_error()}"
+            verdict = f"order_check did not answer: {mt5.last_error()}"
         elif ok:
-            verdict = "брокерът би я приел (order_check OK)"
+            verdict = "the broker would accept it (order_check OK)"
         else:
-            verdict = f"брокерът би я ОТКАЗАЛ ({check.retcode}: {check.comment})"
-        log.info(f"[DRY RUN] Щях да пратя {summary} | {verdict}")
+            verdict = f"the broker would REFUSE it ({check.retcode}: {check.comment})"
+        log.info(f"[DRY RUN] I would send {summary} | {verdict}")
         note("dry_run", retcode=getattr(check, "retcode", None), t_send=t_send, t_done=t_done, text=verdict, **seen)
         return {"status": "dry_run", "text": f"{summary} | {verdict}", "lot": lot, "check_ok": ok}
 
@@ -367,17 +369,19 @@ def send_order(symbol, side, lot, sl_dist, tp_dist, *, dry_run, deviation, magic
                 sl = normalize_price(price - sl_dist if is_buy else price + sl_dist, info)
                 tp = normalize_price(price + tp_dist if is_buy else price - tp_dist, info)
                 request.update(volume=float(lot), sl=sl, tp=tp)
-                summary = f"{'BUY' if is_buy else 'SELL'} {lot} лота {symbol} @ {price:.{d}f} | SL={sl:.{d}f} TP={tp:.{d}f}"
+                summary = (f"{'BUY' if is_buy else 'SELL'} {lot} lots {symbol} @ {price:.{d}f} | "
+                           f"SL={sl:.{d}f} TP={tp:.{d}f}")
                 seen.update(sl=sl, tp=tp)
-                log.info(f"{symbol}: втори опит със SL/TP x{f:.2f} по-далеч: {summary}")
+                log.info(f"{symbol}: second attempt with SL/TP x{f:.2f} further away: {summary}")
                 check = mt5.order_check(request)
         if check is not None and check.retcode not in (0, mt5.TRADE_RETCODE_DONE):
-            text = f"тестът преди поръчката я отказа ({check.retcode}: {check.comment})"
+            text = f"the test before the order refused it ({check.retcode}: {check.comment})"
             log.warning(f"{summary} | {text}")
             note("rejected", retcode=check.retcode, text=text, **seen)
             return {"status": "rejected", "text": text, "lot": lot, "retcode": check.retcode, "precheck": True}
         if check is None:
-            log.warning(f"Тестът преди поръчката не отговори ({mt5.last_error()}); пращам я и гледам резултата.")
+            log.warning(f"The test before the order did not answer ({mt5.last_error()}); sending it and watching "
+                        "the result.")
 
     if expected_identity is not None and not _account_matches(expected_identity, expected_kind):
         return account_changed()
@@ -385,19 +389,19 @@ def send_order(symbol, side, lot, sl_dist, tp_dist, *, dry_run, deviation, magic
     result = mt5.order_send(request)
     t_done = time.time()
     if result is None:
-        text = f"order_send върна None: {mt5.last_error()}"
+        text = f"order_send returned None: {mt5.last_error()}"
         log.error(text)
         note("error", t_send=t_send, t_done=t_done, text=text, **seen)
         return {"status": "error", "text": text, "lot": lot}
     if result.retcode not in (mt5.TRADE_RETCODE_DONE, mt5.TRADE_RETCODE_DONE_PARTIAL):
-        text = f"поръчката се провали ({result.retcode}): {result.comment}"
+        text = f"the order failed ({result.retcode}): {result.comment}"
         log.error(text[0].upper() + text[1:])
         note("rejected", retcode=result.retcode, t_send=t_send, t_done=t_done, text=text, **seen)
         return {"status": "rejected", "text": text, "lot": lot, "retcode": result.retcode}
     fill = result.price or (_deal_price(result.deal) if result.deal else None)
-    text = (f"{'BUY' if is_buy else 'SELL'} {result.volume} лота {symbol} @ {(fill or result.price):.{d}f} | "
-            f"SL={sl:.{d}f} TP={tp:.{d}f} | тикет {result.order}")
-    log.info(f"Поръчка изпълнена: {text}")
+    text = (f"{'BUY' if is_buy else 'SELL'} {result.volume} lots {symbol} @ {(fill or result.price):.{d}f} | "
+            f"SL={sl:.{d}f} TP={tp:.{d}f} | ticket {result.order}")
+    log.info(f"Order filled: {text}")
     note("done", volume=result.volume, retcode=result.retcode, filled=fill, order=result.order, deal=result.deal,
          t_send=t_send, t_done=t_done, text=text, **seen)
     return {"status": "done", "text": text, "lot": result.volume, "ticket": result.order}
@@ -422,9 +426,9 @@ def clear_stop_file(log):
     if stop_requested():
         try:
             os.remove(config.STOP_FILE)
-            log.info("Изтрих стария файл STOP от предишното спиране.")
+            log.info("Deleted the old STOP file from the previous stop.")
         except OSError as e:
-            log.warning(f"Не мога да изтрия {config.STOP_FILE}: {e}")
+            log.warning(f"Cannot delete {config.STOP_FILE}: {e}")
 
 
 def write_pid(name):
@@ -549,16 +553,18 @@ def release_instance_lock(name=INSTANCE_LOCK):
         f.close()
 
 
-def bot_running(name=INSTANCE_LOCK) -> bool:
+def bot_running(name=INSTANCE_LOCK, folder=None) -> bool:
     """Whether some bot from this folder is running right now (without taking the lock). The check
     takes the lock for a moment; if it fails, it tries once more, because at that same moment another
-    program may be checking it (the phone, the installer), not a bot."""
-    if name in _instance_locks:
+    program may be checking it (the phone, the installer), not a bot. folder: the logs folder of
+    another copy of the bot (take_over.py)."""
+    if folder is None and name in _instance_locks:
         return True  # this process holds it
-    os.makedirs(config.LOG_DIR, exist_ok=True)
+    folder = folder or config.LOG_DIR
+    os.makedirs(folder, exist_ok=True)
     with _probe_lock:
         for attempt in range(2):
-            with open(os.path.join(config.LOG_DIR, name), "a+b") as f:
+            with open(os.path.join(folder, name), "a+b") as f:
                 if _try_lock(f):
                     f.seek(0)
                     if os.name == "nt":
@@ -634,7 +640,7 @@ def account_lock(key, timeout=30.0):
                 break
             except OSError:
                 if time.monotonic() >= deadline:
-                    raise TimeoutError(f"сметката е заета от друг процес над {timeout:.0f} s")
+                    raise TimeoutError(f"the account has been in use by another process for over {timeout:.0f} s")
                 time.sleep(0.2)
         try:
             try:
@@ -672,26 +678,26 @@ def confirm_real_trading(real_logins, assume_yes, log) -> bool:
         return False
     names = ", ".join(str(x) for x in logins)
     if os.environ.get(NO_PROMPT_ENV) == "1":  # started from the phone: nobody can type YES
-        log.warning(f"Пуснат от телефона: в реалните сметки ({names}) ботът само наблюдава. За търговия "
-                    "в тях пусни бота от компютъра и потвърди с YES.")
+        log.warning(f"This start came from the phone: in the real accounts ({names}) the bot only watches. To trade "
+                    "in them, start the bot from the computer and confirm with YES.")
         return False
     if assume_yes:
-        log.warning(f"--yes: търговията НА ЖИВО в реални сметки ({names}) е потвърдена от командния ред.")
+        log.warning(f"--yes: LIVE trading in real accounts ({names}) is confirmed from the command line.")
         return True
     if not (sys.stdin and sys.stdin.isatty()):
-        log.warning(f"Реалните сметки {names} са разрешени, но няма конзола, в която да потвърдиш. "
-                    "Там ботът само наблюдава. Пусни го от терминал или с --yes.")
+        log.warning(f"The real accounts {names} are allowed, but there is no console in which you can confirm. "
+                    "There the bot only watches. Start it from a terminal or with --yes.")
         return False
-    print(f"\n!!! ВНИМАНИЕ: ботът ще праща поръчки с ИСТИНСКИ ПАРИ в реални сметки: {names}")
+    print(f"\n!!! WARNING: the bot will send orders with REAL MONEY in real accounts: {names}")
     try:
-        answer = input("Напиши YES (с главни букви), за да потвърдиш, или Enter за отказ: ")
+        answer = input("Type YES (in capital letters) to confirm, or press Enter to refuse: ")
     except (EOFError, KeyboardInterrupt):
         answer = ""
     ok = answer.strip() == "YES"
     if ok:
-        log.warning(f"Потвърдено: търговия НА ЖИВО в реални сметки {names}.")
+        log.warning(f"Confirmed: LIVE trading in real accounts {names}.")
     else:
-        log.warning("Не е потвърдено - в реалните сметки ботът само наблюдава.")
+        log.warning("Not confirmed - in the real accounts the bot only watches.")
     return ok
 
 
@@ -717,8 +723,8 @@ def brake_block(account=None):
         with open(os.path.join(config.LOG_DIR, "brake.json"), encoding="utf-8") as f:
             state = json.load(f)
         if (state.get("tripped") or {}).get("mt5"):
-            return ec.GuardResult(False, "brake", "аварийната спирачка е задействана (капиталът падна от върха си) - "
-                                                  "без нови сделки до 'Продължи' в телефона")
+            return ec.GuardResult(False, "brake", "the emergency brake is on (the equity fell from its peak) - "
+                                                  "no new trades until 'Continue' on the phone")
         key, equity = account or (None, 0.0)
         peak = float((state.get("peak") or {}).get(f"mt5:{key}") or 0.0)
     except (OSError, ValueError, AttributeError, TypeError):
@@ -726,8 +732,9 @@ def brake_block(account=None):
     percent = float(getattr(config, "BRAKE_DRAWDOWN_PERCENT", 0) or 0)
     if not getattr(config, "CITY_ENABLED", False) or percent <= 0 or peak <= 0 or equity > peak * (1 - percent / 100):
         return None
-    return ec.GuardResult(False, "brake", f"капиталът {equity:,.2f} е {(peak - equity) / peak * 100:.1f}% под върха си "
-                                          f"{peak:,.2f} (спирачката е на {percent:g}%) - без нови сделки")
+    return ec.GuardResult(False, "brake", f"the equity {equity:,.2f} is {(peak - equity) / peak * 100:.1f}% below "
+                                          "its peak "
+                                          f"{peak:,.2f} (the brake is at {percent:g}%) - no new trades")
 
 
 def extra_entry_block(symbol, now=None, account=None):
@@ -748,8 +755,8 @@ def extra_entry_block(symbol, now=None, account=None):
     if e is None:
         return None
     at = datetime.fromtimestamp(e["ts"]).strftime("%H:%M")
-    return ec.GuardResult(False, "news", f"пауза за важна новина ({e['country']} {e['title']} в {at}) - "
-                                         "без нова сделка около нея")
+    return ec.GuardResult(False, "news", f"a pause for important news ({e['country']} {e['title']} at {at}) - "
+                                         "no new trade around it")
 
 
 # ---------- 10 Dec: the weekend (only the AI bot) ----------
@@ -768,8 +775,8 @@ def weekend_entry_block(server_ts):
     opened that late almost always stays open until the market closes. Otherwise None."""
     at = str(getattr(config, "WEEKEND_NO_NEW_FROM", "") or "").strip()
     if _friday_after(at, server_ts):
-        return ec.GuardResult(False, "weekend", f"петък след {at}: без нови сделки преди уикенда (позицията "
-                                                "щеше да остане отворена до понеделник)")
+        return ec.GuardResult(False, "weekend", f"Friday after {at}: no new trades before the weekend (the position "
+                                                "would stay open until Monday)")
     return None
 
 
@@ -823,29 +830,31 @@ class AccountSession:
         """True if trading is possible right now. Notices a change of account."""
         term = mt5.terminal_info()
         if term is None:
-            return self._set("offline", "няма връзка с терминала MT5 (затворен ли е?)")
+            return self._set("offline", "no connection to the MT5 terminal (is it closed?)")
         if not term.connected:
-            return self._set("offline", "MT5 няма връзка със сървъра на брокера")
+            return self._set("offline", "MT5 has no connection to the broker's server")
         info = mt5.account_info()
         if info is None:
-            return self._set("offline", "в MT5 няма активна сметка")
+            return self._set("offline", "there is no active account in MT5")
         # The type (demo/real) is checked every time, not only on a new number.
         if (info.login, info.server) != self.identity or account_kind(info) != self.kind:
             self._on_new_login(info)
         if not self._pin_ok():
-            pin = f"{self.pinned_login}" + (f" на {self.pinned_server}" if self.pinned_server else "")
-            return self._set("paused", f"MT5 е на сметка {info.login} ({info.server}), а ботът е закачен за {pin} - "
-                                       "не търгувам, докато не я върнеш (ботът никога не сменя сметката сам)")
+            pin = f"{self.pinned_login}" + (f" on {self.pinned_server}" if self.pinned_server else "")
+            return self._set("paused", f"MT5 is on account {info.login} ({info.server}), and the bot is pinned to "
+                                       f"{pin} - "
+                                       "not trading until you bring it back (the bot never changes the account "
+                                       "by itself)")
         if self.symbol is None:
             try:
                 symbol = resolve_symbol(self.preferred_symbol)
             except RuntimeError as e:
                 return self._set("paused", str(e))
             if not mt5.symbol_select(symbol, True):  # without this the symbol's prices may not arrive
-                return self._set("paused", f"не мога да добавя {symbol} в Market Watch ({mt5.last_error()})")
+                return self._set("paused", f"cannot add {symbol} to Market Watch ({mt5.last_error()})")
             self.symbol = symbol
             if symbol != self.preferred_symbol:
-                self.log.info(f"При този брокер символът се казва {symbol}.")
+                self.log.info(f"At this broker the symbol is called {symbol}.")
         self._check_algo_trading(term)
         self.risk.track_day()  # the daily limit counts from the start of the day, not from the first signal
         return self._set("ok", "")
@@ -856,14 +865,15 @@ class AccountSession:
         off = self.live_allowed() and not term.trade_allowed
         if off and not self._algo_off_warned:
             if self.kind == "demo" and _bot_keeps_algo_on():  # 3 Dec: "turn it on" invited a click
-                self.log.warning("Бутонът 'Algo Trading' в MT5 е изключен - поръчките ще бъдат отказвани (10027). "
-                                 "Ботът ще го включи сам; ако си на компютъра и бутонът е червен, един клик "
-                                 "го включва веднага. Зелен ли е, не го пипай.")
+                self.log.warning("The 'Algo Trading' button in MT5 is off - the orders will be refused (10027). "
+                                 "The bot will turn it on by itself; if you are at the computer and the button is red, "
+                                 "one click "
+                                 "turns it on right away. If it is green, do not touch it.")
             else:
-                self.log.warning("Бутонът 'Algo Trading' в MT5 е изключен - поръчките ще бъдат отказвани (10027). "
-                                 "Включи го (лентата с бутони горе в MT5).")
+                self.log.warning("The 'Algo Trading' button in MT5 is off - the orders will be refused (10027). "
+                                 "Turn it on (the toolbar at the top of MT5).")
         elif self._algo_off_warned and not off and term.trade_allowed:
-            self.log.info("Бутонът 'Algo Trading' в MT5 вече е включен.")
+            self.log.info("The 'Algo Trading' button in MT5 is now on.")
         self._algo_off_warned = off
 
     def _pin_ok(self) -> bool:
@@ -881,15 +891,15 @@ class AccountSession:
                                            log=self.log)
         self.spread, self.costs, self._commission_per_lot, self._week_archived = None, None, None, None
         self._costs_due = 0.0
-        kind = {"demo": "демо", "contest": "състезателна", "real": "РЕАЛНА"}[self.kind]
-        text = f"сметка {info.login} ({kind}, {info.server}) | Баланс={info.balance} {info.currency}"
+        kind = {"demo": "demo", "contest": "contest", "real": "REAL"}[self.kind]
+        text = f"account {info.login} ({kind}, {info.server}) | Balance={info.balance} {info.currency}"
         if old is None:
-            self.log.info(f"Свързан към {text}")
+            self.log.info(f"Connected to {text}")
         else:
-            self.log.warning(f"Смяна на сметката в MT5: {old[0]} ({old[1]}) -> {text}. Продължавам с новата; "
-                             "първият сигнал е при затварянето на текущата свещ.")
+            self.log.warning(f"The account in MT5 changed: {old[0]} ({old[1]}) -> {text}. Going on with the new one; "
+                             "the first signal is at the close of the current bar.")
         if self._pin_ok():
-            self.log.info(f"Режим за сметка {info.login}: {self.mode_text()}")
+            self.log.info(f"Mode for account {info.login}: {self.mode_text()}")
 
     def consume_login_change(self) -> bool:
         changed, self._login_changed = self._login_changed, False
@@ -899,7 +909,7 @@ class AccountSession:
         if (state, reason) != (self.state, self.reason):
             if state == "ok":
                 if self.state in ("offline", "paused"):
-                    self.log.info("Сметката е отново готова за търговия.")
+                    self.log.info("The account is ready for trading again.")
             elif reason:
                 self.log.warning(reason[0].upper() + reason[1:] + ".")
             self.state, self.reason = state, reason
@@ -918,14 +928,14 @@ class AccountSession:
 
     def mode_text(self) -> str:
         if self.dry_run:
-            return "DRY RUN (само логва, без поръчки)"
+            return "DRY RUN (only logs, no orders)"
         if self.live_allowed():
-            return "НА ЖИВО (праща поръчки)" + (" - РЕАЛНА СМЕТКА" if self.kind == "real" else "")
+            return "LIVE (sends orders)" + (" - REAL ACCOUNT" if self.kind == "real" else "")
         if self.kind == "contest":
-            return "НАБЛЮДЕНИЕ: състезателна сметка; поръчки се изпращат само на демо"
+            return "WATCHING: a contest account; orders are sent only to a demo one"
         if self.login in self.real_logins_allowed:
-            return "НАБЛЮДЕНИЕ: реална сметка, търговията не е потвърдена с YES при старта"
-        return "НАБЛЮДЕНИЕ: реална сметка, която не е разрешена (виж README: реални сметки)"
+            return "WATCHING: a real account, the trading was not confirmed with YES at the start"
+        return "WATCHING: a real account that is not allowed (see README: real accounts)"
 
     # ---------- trade ----------
     def execute(self, sig: Signal, *, threshold, sl_mult, tp_mult, deviation, magic,
@@ -934,29 +944,30 @@ class AccountSession:
         if not self.refresh():
             return {"status": "skipped", "text": self.reason}
         if self._login_changed:  # the signal was calculated before the account changed
-            return {"status": "skipped", "text": "сметката в MT5 току-що се смени - започвам от следващата свещ"}
+            return {"status": "skipped", "text": "the account in MT5 has just changed - starting from the next bar"}
         if stop_requested():
-            return {"status": "skipped", "text": "има файл STOP"}
+            return {"status": "skipped", "text": "there is a STOP file"}
         if max_delay is not None:
             delay = time.time() - sig.created_at
             if delay > max_delay:
-                text = f"сигналът пристигна след {delay:.0f} s (лимит {max_delay} s) - цената вече е друга, пропускам"
+                text = (f"the signal arrived after {delay:.0f} s (limit {max_delay} s) - "
+                        "the price is already different, skipping")
                 self.log.warning(text[0].upper() + text[1:] + ".")
                 return {"status": "skipped", "text": text}
 
         side = trade_side(sig, threshold)
         if side is None:
-            text = f"няма достатъчно уверен сигнал (праг {threshold}) - без сделка тази свещ"
+            text = f"no signal that is confident enough (threshold {threshold}) - no trade this bar"
             self.log.info(text[0].upper() + text[1:] + ".")
             return {"status": "no_trade", "text": text}
         if self.risk.daily_loss_limit_hit():
-            text = f"достигнат дневен лимит на загуба ({self.risk.max_daily_loss_percent}%) - без нови сделки днес"
+            text = f"the daily loss limit is reached ({self.risk.max_daily_loss_percent}%) - no new trades today"
             self.log.warning(text[0].upper() + text[1:] + ".")
             return {"status": "skipped", "text": text}
 
         live = self.live_allowed()
         if not live and not self.dry_run:
-            self.log.warning(f"Сметка {self.login}: {self.mode_text()} - само проверявам поръчката.")
+            self.log.warning(f"Account {self.login}: {self.mode_text()} - only checking the order.")
         sl_dist, tp_dist = sig.atr * sl_mult, sig.atr * tp_mult
         min_gap = 0.75 * bar_seconds if bar_seconds else 0
         try:
@@ -964,7 +975,7 @@ class AccountSession:
             # account cannot both see "0 positions" at the same time and buy twice.
             with account_lock(self.account_key()) as shared:
                 if not self.risk.can_open_position(self.symbol):
-                    text = "вече има отворена позиция (или лимитът е достигнат) - изчаквам"
+                    text = "there is already an open position (or the limit is reached) - waiting"
                     self.log.info(text[0].upper() + text[1:] + ".")
                     return {"status": "skipped", "text": text}
                 # The server clock of THIS account (not of the computer): the same for all processes.
@@ -973,21 +984,21 @@ class AccountSession:
                 if max_entry_deviation_atr is not None:
                     if (tick is None or sig.close is None or sig.atr is None or sig.atr <= 0
                             or max_entry_deviation_atr < 0):
-                        text = "не мога да проверя колко се е отдалечила цената от сигнала - пропускам"
+                        text = "cannot check how far the price has moved from the signal - skipping"
                         self.log.warning(text[0].upper() + text[1:] + ".")
                         return {"status": "skipped", "text": text}
                     live_entry = float(tick.ask if side == 1 else tick.bid)
                     max_deviation = float(sig.atr) * float(max_entry_deviation_atr)
                     actual_deviation = abs(live_entry - float(sig.close))
                     if actual_deviation > max_deviation:
-                        text = (f"цената се е отдалечила {actual_deviation:.5f} от сигнала "
-                                f"(лимит {max_deviation:.5f}) - пропускам входа")
+                        text = (f"the price has moved {actual_deviation:.5f} away from the signal "
+                                f"(limit {max_deviation:.5f}) - skipping the entry")
                         self.log.info(text[0].upper() + text[1:] + ".")
                         return {"status": "skipped", "text": text}
                 last = shared.get("last_trade_server_time")
                 if live and now_srv is not None and last is not None and 0 <= now_srv - float(last) < min_gap:
-                    text = (f"в тази сметка вече има сделка отпреди {(now_srv - float(last)) / 60:.0f} мин "
-                            f"(по сигнал за свещ {shared.get('bar')}) - повторен сигнал, пропускам")
+                    text = (f"this account already has a trade from {(now_srv - float(last)) / 60:.0f} min ago "
+                            f"(on the signal for bar {shared.get('bar')}) - a repeated signal, skipping")
                     self.log.warning(text[0].upper() + text[1:] + ".")
                     return {"status": "skipped", "text": text}
                 # The costs (execution_costs.py): rollover, spread, cost against the target, trades today.
@@ -1012,7 +1023,7 @@ class AccountSession:
                     self._costs_due = 0.0  # the report for the phone is refreshed right away
                 return result
         except TimeoutError as e:
-            text = f"{e} - пропускам"
+            text = f"{e} - skipping"
             self.log.warning(text[0].upper() + text[1:] + ".")
             return {"status": "skipped", "text": text}
 
@@ -1045,24 +1056,26 @@ class AccountSession:
                     side = "BUY" if p.type == mt5.POSITION_TYPE_BUY else "SELL"
                     if res["status"] == "done":
                         closed += 1
-                        self.log.info(f"Уикенд: затворих {side} {p.volume:g} {p.symbol} (тикет {p.ticket}) @ "
-                                      f"{res['price']} - AI ботът не държи позиции от петък вечер до понеделник.")
+                        self.log.info(f"Weekend: closed {side} {p.volume:g} {p.symbol} (ticket {p.ticket}) @ "
+                                      f"{res['price']} - the AI bot does not hold positions from Friday evening "
+                                      "to Monday.")
                     else:
                         self._weekend_retry = mono + 60
                         key = (p.ticket, res.get("retcode"))
                         if key not in self._weekend_warned:
                             self._weekend_warned.add(key)
-                            self.log.warning(f"Уикенд: {side} {p.volume:g} {p.symbol} (тикет {p.ticket}) не се "
-                                             f"затвори: {res['text']}. Опитвам пак всяка минута до затварянето.")
+                            self.log.warning(f"Weekend: {side} {p.volume:g} {p.symbol} (ticket {p.ticket}) was not "
+                                             f"closed: {res['text']}. Trying again every minute until it closes.")
             if closed:
                 self._costs_due = 0.0  # the report for the phone is refreshed right away
             return closed
         except TimeoutError as e:
             self._weekend_retry = time.monotonic() + 30
-            self._warn_once("weekend_lock", f"Уикенд: {e} - нов опит след 30 s.")
+            self._warn_once("weekend_lock", f"Weekend: {e} - next attempt in 30 s.")
         except Exception as e:  # noqa: BLE001  (closing before the weekend must not stop the bot)
             self._weekend_retry = time.monotonic() + 60
-            self._warn_once("weekend_error", f"Уикенд: затварянето не мина ({e}). Нов опит след минута.")
+            self._warn_once("weekend_error", f"Weekend: the closing did not go through ({e}). Next attempt in "
+                                             "a minute.")
         return 0
 
     # ---------- execution costs (execution_costs.py) ----------
@@ -1091,8 +1104,9 @@ class AccountSession:
         depending on the version, so we ask with a day to spare and filter ourselves. None on an error."""
         deals = mt5.history_deals_get(int(lo) - 2 * 86400, int(hi) + 2 * 86400)
         if deals is None:
-            self._warn_once("history", f"MT5 не върна историята на сделките ({mt5.last_error()}) - отчетът за "
-                                       "разходите и лимитът сделки на ден ще се обновят по-късно.")
+            self._warn_once("history", f"MT5 did not return the history of the trades ({mt5.last_error()}) - the "
+                                       "report on the "
+                                       "costs and the limit of trades per day will be updated later.")
             return None
         return [d for d in deals if lo <= d.time <= hi]
 
@@ -1135,7 +1149,7 @@ class AccountSession:
             self.journal.write(ec.journal_row(ctx=ctx, symbol=self.symbol, side=side, volume=0, status="skipped",
                                               reason=guard.reason, tick=tick, point=point, text=guard.text))
         except Exception as e:
-            self._warn_once("journal", f"Дневникът на поръчките не се записа ({e}). Ботът продължава нормално.")
+            self._warn_once("journal", f"The order journal is not being written ({e}). The bot goes on normally.")
 
     def sample_spread(self):
         """The current spread -> SpreadTracker (one line per minute in logs/spread_*.csv). Called every few
@@ -1152,7 +1166,7 @@ class AccountSession:
                 self.spread = ec.SpreadTracker(path, point, log=self.log)
             self.spread.sample(mt5.symbol_info_tick(self.symbol))
         except Exception as e:
-            self._warn_once("spread", f"Не мога да запиша спреда ({e}). Ботът продължава нормално.")
+            self._warn_once("spread", f"Cannot write the spread ({e}). The bot goes on normally.")
 
     def refresh_costs(self, force=False):
         """The cost report (the last COST_REPORT_DAYS days) for the phone: every few minutes, right
@@ -1172,7 +1186,7 @@ class AccountSession:
         try:
             self.costs = self._build_costs()
         except Exception as e:
-            self._warn_once("costs", f"Не мога да сметна отчета за разходите ({e}). Ботът продължава нормално.")
+            self._warn_once("costs", f"Cannot calculate the report on the costs ({e}). The bot goes on normally.")
 
     def _magics(self):
         out = {int(config.MAGIC_NUMBER): "ai"}
@@ -1218,7 +1232,7 @@ class AccountSession:
             week = ec.summarize(deals, rows, start=prev_week, end=this_week, **common)
             if week["trades"] or week["orders"]["done"] or week["orders"]["rejected"] or any(week["skips"].values()):
                 ec.write_week_archive(folder, self.account_key(), label, week)
-                self.log.info(f"Седмичният отчет за разходите ({label}): {base}.csv")
+                self.log.info(f"The weekly report on the costs ({label}): {base}.csv")
         self._week_archived = label
 
     def _phone_costs(self, summary, point, mpp, server_now, days):

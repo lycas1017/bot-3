@@ -203,7 +203,7 @@ def parse_signal(text):
 def describe_signal(s):
     zone = "" if s["entry"] is None else (f" {s['entry']:g}" + (f"-{s['entry2']:g}" if s["entry2"] else ""))
     tps = ", ".join(f"{v:g}" for v in s["tps"])
-    return f"{SIDE_NAMES[s['side']]}{zone or ' (без цена за вход)'} | SL {s['sl']:g} | TP {tps}"
+    return f"{SIDE_NAMES[s['side']]}{zone or ' (no entry price)'} | SL {s['sl']:g} | TP {tps}"
 
 
 def cap_lot(lot, max_lot, info=None):
@@ -225,15 +225,15 @@ def plan_trade(sig, bid, ask, *, max_deviation, tp_index):
         lo, hi = sorted((sig["entry"], sig["entry2"] or sig["entry"]))
         dev = 0.0 if lo <= price <= hi else min(abs(price - lo), abs(price - hi))
         if dev > max_deviation:
-            return None, (f"цената {price:g} е на {dev:.2f} от входа на сигнала (лимит {max_deviation:g}) - "
-                          "закъснял вход, пропускам")
+            return None, (f"the price {price:g} is {dev:.2f} away from the signal's entry (limit {max_deviation:g}) - "
+                          "a late entry, skipping")
     tp1, sl = sig["tps"][0], sig["sl"]
     if side == 1 and not (sl < price < tp1) or side == -1 and not (tp1 < price < sl):
-        return None, f"цената {price:g} вече е минала TP1 {tp1:g} или SL {sl:g} - пропускам"
+        return None, f"the price {price:g} has already passed TP1 {tp1:g} or SL {sl:g} - skipping"
     tp = sig["tps"][min(max(tp_index, 1), len(sig["tps"])) - 1]
     sl_dist, tp_dist = abs(price - sl), abs(price - tp)
     if sl_dist <= 0 or tp_dist <= 0:
-        return None, "нулево разстояние до SL или TP - пропускам"
+        return None, "zero distance to SL or TP - skipping"
     return {"side": side, "price": price, "sl": sl, "tp": tp, "sl_dist": sl_dist, "tp_dist": tp_dist}, None
 
 
@@ -278,7 +278,7 @@ class TelegramCopier(threading.Thread):
             with open(self.state_file, "w", encoding="utf-8") as f:
                 json.dump({"channel": self.channel, "last_post": self.last_seen}, f)
         except OSError as e:
-            log.warning(f"Не мога да запиша {self.state_file}: {e}")
+            log.warning(f"Cannot write {self.state_file}: {e}")
 
     def _journal(self, post, sig, status, text, plan=None):
         new = not os.path.exists(self.journal_file)
@@ -286,8 +286,8 @@ class TelegramCopier(threading.Thread):
             with open(self.journal_file, "a", newline="", encoding="utf-8-sig") as f:
                 w = csv.writer(f)
                 if new:
-                    w.writerow(["записано", "пост_utc", "канал", "пост", "посока", "вход", "SL", "цели",
-                                "цена", "ползван_TP", "резултат", "подробности"])
+                    w.writerow(["written", "post_utc", "channel", "post", "direction", "entry", "SL", "targets",
+                                "price", "used_TP", "result", "details"])
                 w.writerow([datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
                             post["time"].strftime("%Y-%m-%d %H:%M:%S") if post.get("time") else "",
                             self.channel, post["id"], SIDE_NAMES[sig["side"]],
@@ -295,7 +295,7 @@ class TelegramCopier(threading.Thread):
                             f"{sig['sl']:g}", " ".join(f"{v:g}" for v in sig["tps"]),
                             f"{plan['price']:g}" if plan else "", f"{plan['tp']:g}" if plan else "", status, text])
         except OSError as e:
-            log.warning(f"Не мога да запиша {self.journal_file}: {e}")
+            log.warning(f"Cannot write {self.journal_file}: {e}")
 
     # ---------- life of the thread ----------
     def stop(self, timeout=10):
@@ -304,17 +304,17 @@ class TelegramCopier(threading.Thread):
             self.join(timeout)
 
     def run(self):
-        log.info(f"Копиране на сигнали от Telegram канала '{self.channel}' (t.me/s/{self.channel}) в сметка "
-                 f"'{self.spec['name']}': вход до {config.TELEGRAM_MAX_ENTRY_DEVIATION:g} от цената на сигнала, "
-                 f"TP{config.TELEGRAM_TP_INDEX}, риск {config.TELEGRAM_RISK_PERCENT:g}% по SL на сигнала"
-                 + (", само демо." if config.TELEGRAM_DEMO_ONLY else "."))
+        log.info(f"Copying signals from the Telegram channel '{self.channel}' (t.me/s/{self.channel}) to account "
+                 f"'{self.spec['name']}': entry within {config.TELEGRAM_MAX_ENTRY_DEVIATION:g} of the signal's price, "
+                 f"TP{config.TELEGRAM_TP_INDEX}, risk {config.TELEGRAM_RISK_PERCENT:g}% by the signal's SL"
+                 + (", demo only." if config.TELEGRAM_DEMO_ONLY else "."))
         delay = config.TELEGRAM_POLL_SECONDS
         while not self.stop_event.is_set():
             try:
                 ok = self.poll_once()
                 delay = config.TELEGRAM_POLL_SECONDS if ok else min(max(delay * 2, 30), MAX_BACKOFF_SECONDS)
             except Exception as e:  # the thread must not stop because of one bad post
-                log.exception(f"Грешка при копирането от Telegram: {e}")
+                log.exception(f"Error while copying from Telegram: {e}")
                 delay = min(max(delay * 2, 30), MAX_BACKOFF_SECONDS)
             self.stop_event.wait(delay)
         if self.attached:
@@ -328,13 +328,13 @@ class TelegramCopier(threading.Thread):
         except (urllib.error.URLError, OSError, ValueError) as e:
             self.fetch_errors += 1
             if self.fetch_errors in (1, 5) or self.fetch_errors % 30 == 0:
-                log.warning(f"Не мога да прочета t.me/s/{self.channel} ({e}) - нов опит по-късно.")
+                log.warning(f"Cannot read t.me/s/{self.channel} ({e}) - next attempt later.")
             return False
         if self.fetch_errors:
-            log.info(f"Каналът '{self.channel}' отново се чете.")
+            log.info(f"The channel '{self.channel}' is being read again.")
             self.fetch_errors = 0
         if not posts:
-            log.warning(f"На t.me/s/{self.channel} няма постове - каналът публичен ли е и името вярно ли е?")
+            log.warning(f"There are no posts at t.me/s/{self.channel} - is the channel public and is its name correct?")
             return False
 
         newest = posts[-1]["id"]
@@ -343,8 +343,9 @@ class TelegramCopier(threading.Thread):
             when = last["time"].astimezone().strftime("%d.%m %H:%M") if last["time"] else "?"
             preview = " ".join(last["text"].split())[:80]
             n_signals = sum(1 for p in posts if parse_signal(p["text"]))
-            log.info(f"Каналът '{self.channel}' се чете: {len(posts)} поста на страницата, {n_signals} от тях са "
-                     f"сигнали. Последният пост ({when}): \"{preview}\". Копирам само нови сигнали оттук нататък.")
+            log.info(f"The channel '{self.channel}' is being read: {len(posts)} posts on the page, {n_signals} of "
+                     "them are "
+                     f"signals. The last post ({when}): \"{preview}\". Copying only new signals from now on.")
             self.last_seen = newest
             self._save_last_seen()
             return True
@@ -361,10 +362,10 @@ class TelegramCopier(threading.Thread):
         sig = parse_signal(post["text"])
         if sig is None:
             return
-        log.info(f"Нов сигнал в '{self.channel}' (пост {post['id']}): {describe_signal(sig)}")
+        log.info(f"New signal in '{self.channel}' (post {post['id']}): {describe_signal(sig)}")
         res = self.execute(post, sig)
         if res.get("status") not in ("done", "dry_run"):
-            log.info(f"Сигналът не е копиран: {res.get('text', '')}")
+            log.info(f"The signal was not copied: {res.get('text', '')}")
 
     # ---------- MT5 ----------
     def _ensure_session(self) -> bool:
@@ -373,14 +374,14 @@ class TelegramCopier(threading.Thread):
         from trading_core import AccountSession
 
         if self.attached and mt5.terminal_info() is None:
-            log.warning("Връзката с терминала се изгуби - ще опитам отново.")
+            log.warning("The connection to the terminal was lost - I will try again.")
             self.attached = False
             mt5.shutdown()
         if not self.attached:
             try:
                 connect(path=self.spec["terminal"], portable=self.spec.get("portable", False))
             except Exception as e:
-                log.warning(f"Не мога да се свържа с {self.spec['terminal']}: {e}")
+                log.warning(f"Cannot connect to {self.spec['terminal']}: {e}")
                 return False
             self.attached = True
         if self.session is None:
@@ -403,29 +404,31 @@ class TelegramCopier(threading.Thread):
             return {"status": status, "text": text}
 
         if post.get("time") is None:
-            return skip("постът няма време - не мога да проверя дали е пресен")
+            return skip("the post has no time - cannot check whether it is fresh")
         age = (self.now() - post["time"]).total_seconds()
         if age > config.TELEGRAM_MAX_SIGNAL_AGE_SECONDS:
-            return skip(f"сигналът е отпреди {age / 60:.0f} мин (лимит {config.TELEGRAM_MAX_SIGNAL_AGE_SECONDS // 60} мин)"
-                        " - цената вече е друга", "stale")
+            return skip(f"the signal is from {age / 60:.0f} min ago (limit "
+                        f"{config.TELEGRAM_MAX_SIGNAL_AGE_SECONDS // 60} min)"
+                        " - the price is already different", "stale")
         if stop_requested():
-            return skip("има файл STOP")
+            return skip("there is a STOP file")
         if not self._ensure_session():
-            return skip(f"сметката не е готова: {self.session.reason if self.session else 'няма връзка с MT5'}")
+            return skip(f"the account is not ready: {self.session.reason if self.session else 'no connection to MT5'}")
         s = self.session
         if s.consume_login_change() and s.kind != "demo" and config.TELEGRAM_DEMO_ONLY:
-            log.warning(f"Сметка {s.login} не е демо - сигналите от Telegram само се проверяват, без поръчки.")
+            log.warning(f"Account {s.login} is not a demo - the signals from Telegram are only checked, "
+                        "without orders.")
         live = s.live_allowed() and (s.kind == "demo" or not config.TELEGRAM_DEMO_ONLY)
 
         tick = mt5.symbol_info_tick(s.symbol)
         if tick is None:
-            return skip(f"няма цена за {s.symbol}")
+            return skip(f"no price for {s.symbol}")
         plan, why = plan_trade(sig, tick.bid, tick.ask, max_deviation=config.TELEGRAM_MAX_ENTRY_DEVIATION,
                                tp_index=config.TELEGRAM_TP_INDEX)
         if plan is None:
             return skip(why)
         if s.risk.daily_loss_limit_hit():
-            return skip(f"достигнат дневен лимит на загуба ({s.risk.max_daily_loss_percent}%)", plan=plan)
+            return skip(f"the daily loss limit is reached ({s.risk.max_daily_loss_percent}%)", plan=plan)
         info = mt5.account_info()
         brake = brake_block((s.account_key(), float(info.equity)) if info is not None else None)
         if brake is not None:
@@ -434,10 +437,10 @@ class TelegramCopier(threading.Thread):
             with account_lock(s.account_key()):
                 positions = mt5.positions_get(symbol=s.symbol)
                 if positions is None:
-                    return skip(f"positions_get() върна грешка {mt5.last_error()}", plan=plan)
+                    return skip(f"positions_get() returned an error {mt5.last_error()}", plan=plan)
                 mine = [p for p in positions if p.magic == config.TELEGRAM_MAGIC]
                 if len(mine) >= config.TELEGRAM_MAX_OPEN_POSITIONS:
-                    return skip(f"вече има {len(mine)} отворена позиция от канала - изчаквам", plan=plan)
+                    return skip(f"there is already {len(mine)} open position from the channel - waiting", plan=plan)
                 lot = cap_lot(s.risk.calculate_lot_size(s.symbol, plan["sl_dist"]),
                               getattr(config, "TELEGRAM_MAX_LOT", 0), mt5.symbol_info(s.symbol))
                 comment = f"tg-{self.channel}"[:COMMENT_MAX_LEN]
@@ -469,12 +472,12 @@ def start_copier(enabled_accounts):
         return None
     channel = channel_name(raw)
     if not channel:
-        log.error(f"TELEGRAM_CHANNEL = {raw!r} не прилича на Telegram канал (напр. \"leotrades\" или "
-                  "\"https://t.me/leotrades\") - копирането е изключено.")
+        log.error(f"TELEGRAM_CHANNEL = {raw!r} does not look like a Telegram channel (e.g. \"leotrades\" or "
+                  "\"https://t.me/leotrades\") - the copying is off.")
         return None
     account = copier_account(enabled_accounts)
     if account is None:
-        log.warning("Няма включена сметка - копирането от Telegram е изключено.")
+        log.warning("There is no enabled account - the copying from Telegram is off.")
         return None
     copier = TelegramCopier(account.as_dict(), channel=channel)
     copier.start()
@@ -482,21 +485,21 @@ def start_copier(enabled_accounts):
 
 
 def main():
-    parser = argparse.ArgumentParser(description="Проверка на Telegram канала без търговия")
-    parser.add_argument("--check", action="store_true", help="прочети канала и покажи сигналите")
-    parser.add_argument("--channel", default=None, help="канал (по подразбиране TELEGRAM_CHANNEL от config.py)")
+    parser = argparse.ArgumentParser(description="Check of the Telegram channel without trading")
+    parser.add_argument("--check", action="store_true", help="read the channel and show the signals")
+    parser.add_argument("--channel", default=None, help="channel (default TELEGRAM_CHANNEL from config.py)")
     args = parser.parse_args()
     logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(message)s")
     channel = channel_name(args.channel or config.TELEGRAM_CHANNEL)
     if not channel:
-        raise SystemExit("Задай TELEGRAM_CHANNEL в config.py или --channel <канал>.")
+        raise SystemExit("Set TELEGRAM_CHANNEL in config.py or --channel <channel>.")
     posts = parse_channel_page(fetch_channel_page(channel))
-    print(f"t.me/s/{channel}: {len(posts)} поста")
+    print(f"t.me/s/{channel}: {len(posts)} posts")
     for p in posts[-20:]:
         sig = parse_signal(p["text"])
         when = p["time"].astimezone().strftime("%d.%m %H:%M") if p["time"] else "?"
         line = " ".join(p["text"].split())[:70]
-        print(f"  {p['id']:>6} {when}  {'СИГНАЛ ' + describe_signal(sig) if sig else '-'}  | {line}")
+        print(f"  {p['id']:>6} {when}  {'SIGNAL ' + describe_signal(sig) if sig else '-'}  | {line}")
 
 
 if __name__ == "__main__":

@@ -159,26 +159,27 @@ class WorkerHandle:
 
 
 def describe_account(a):
-    parts = [f"Сметка '{a.name}'", "ВКЛЮЧЕНА" if a.enabled else "изключена", a.terminal,
-             f"режим {a.mode}", f"риск {a.risk_percent}%", f"дневен лимит {a.max_daily_loss_percent}%",
-             (f"само сметка {a.login}" + (f" на {a.server}" if a.server else "")) if a.login
-             else "следва логнатата в MT5 сметка"]
+    parts = [f"Account '{a.name}'", "ENABLED" if a.enabled else "disabled", a.terminal,
+             f"mode {a.mode}", f"risk {a.risk_percent}%", f"daily limit {a.max_daily_loss_percent}%",
+             (f"only account {a.login}" + (f" on {a.server}" if a.server else "")) if a.login
+             else "follows the account logged in to MT5"]
     if a.allow_real:
-        parts.append("реалната сметка е разрешена")
+        parts.append("the real account is allowed")
     if a.signal_source:
-        parts.append("източник на свещи")
+        parts.append("source of the bars")
     return " | ".join(parts)
 
 
 def describe_result(res):
     st, lot = res.get("status"), res.get("lot")
     if st == "done":
-        return f"ИЗПЪЛНЕНА {lot} лота"
+        return f"FILLED {lot} lots"
     if st == "dry_run":
-        return f"DRY RUN {lot} лота ({'брокерът би я приел' if res.get('check_ok') else 'брокерът би я отказал'})"
+        return (f"DRY RUN {lot} lots "
+                f"({'the broker would accept it' if res.get('check_ok') else 'the broker would refuse it'})")
     if st == "no_trade":
-        return "без сделка"
-    return f"{'пропусната' if st == 'skipped' else 'ГРЕШКА'}: {res.get('text', '')}"
+        return "no trade"
+    return f"{'skipped' if st == 'skipped' else 'ERROR'}: {res.get('text', '')}"
 
 
 def create_accounts_file(path):
@@ -186,11 +187,11 @@ def create_accounts_file(path):
     import MetaTrader5 as mt5
     from data_utils import account_kind
 
-    log.info(f"Няма {os.path.basename(path)} - създавам го с отворения в момента MT5...")
+    log.info(f"There is no {os.path.basename(path)} - creating it from the MT5 that is open now...")
     if not mt5.initialize():
         code, desc = mt5.last_error()
-        log.error(f"Не мога да се свържа с MT5 ({code}): {desc}. Отвори MT5 и влез в сметката, "
-                  "или копирай accounts.example.toml като accounts.toml.")
+        log.error(f"Cannot connect to MT5 ({code}): {desc}. Open MT5 and log into the account, "
+                  "or copy accounts.example.toml as accounts.toml.")
         sys.exit(2)
     try:
         term, info = mt5.terminal_info(), mt5.account_info()
@@ -199,7 +200,7 @@ def create_accounts_file(path):
                                account_kind(info) if info else "?")
     finally:
         mt5.shutdown()
-    log.info(f"Създадох {path}: една сметка ('main', терминал {exe}), само DRY RUN.")
+    log.info(f"Created {path}: one account ('main', terminal {exe}), only DRY RUN.")
 
 
 def wait(handles, seconds) -> bool:
@@ -210,7 +211,7 @@ def wait(handles, seconds) -> bool:
             h.pump()
         BOARD.maybe_write(handles)
         if stop_requested():
-            log.info("Намерен файл STOP - спирам всички сметки. (Файлът се изтрива сам при следващото пускане.)")
+            log.info("Found a STOP file - stopping all accounts. (The file is deleted by itself at the next start.)")
             return True
         left = deadline - time.monotonic()
         if left <= 0:
@@ -227,20 +228,21 @@ def supervise(handles):
         if h.dead_since is None:
             h.pump()
             h.dead_since = now
-            log.error(f"Процесът на '{h.name}' спря неочаквано (код {h.proc.exitcode}). "
-                      f"Рестарт след {RESTART_BACKOFF_SECONDS} s.")
+            log.error(f"The process of '{h.name}' stopped unexpectedly (code {h.proc.exitcode}). "
+                      f"Restart in {RESTART_BACKOFF_SECONDS} s.")
             continue
         if now - h.dead_since < RESTART_BACKOFF_SECONDS:
             continue
         h.restarts = [t for t in h.restarts if now - t < RESTART_WINDOW_SECONDS]
         if len(h.restarts) >= MAX_RESTARTS:
             h.gave_up = True
-            log.error(f"'{h.name}' падна {MAX_RESTARTS} пъти за {RESTART_WINDOW_SECONDS // 60} мин - спирам опитите "
-                      "за тази сметка. Виж грешките по-горе; другите сметки продължават.")
+            log.error(f"'{h.name}' crashed {MAX_RESTARTS} times in {RESTART_WINDOW_SECONDS // 60} min - no more "
+                      "attempts "
+                      "for this account. See the errors above; the other accounts go on.")
             continue
         h.restarts.append(now)
         h.dead_since = None
-        log.warning(f"Рестартирам '{h.name}' (опит {len(h.restarts)}/{MAX_RESTARTS}).")
+        log.warning(f"Restarting '{h.name}' (attempt {len(h.restarts)}/{MAX_RESTARTS}).")
         h.start()
 
 
@@ -259,7 +261,7 @@ def dedupe_targets(handles):
     for h in sorted((h for h in handles if h.alive() and not h.gave_up), key=lambda h: h.order):
         ident = (h.status.get("login"), h.status.get("server"))
         if ident[0] is not None and ident in seen:
-            skipped.append(f"{h.name} (същата сметка {ident[0]} като '{seen[ident]}')")
+            skipped.append(f"{h.name} (the same account {ident[0]} as '{seen[ident]}')")
             continue
         if ident[0] is not None:
             seen[ident] = h.name
@@ -271,24 +273,24 @@ def on_new_bar(src, ident, handles, model, scaler, settings, bar) -> bool:
     """Signal on the bar that has just closed. False = the source changed halfway (start over)."""
     reply = src.wait_reply(src.send("rates"), REPLY_TIMEOUT_SECONDS)
     if not reply or not reply["ok"]:
-        log.warning(f"'{src.name}' не върна свещите ({reply['error'] if reply else 'няма отговор'}) - "
-                    "пропускам тази свещ.")
+        log.warning(f"'{src.name}' did not return the bars ({reply['error'] if reply else 'no answer'}) - "
+                    "skipping this bar.")
         src.cooldown_until = time.monotonic() + SOURCE_COOLDOWN_SECONDS
         return True
     data = reply["data"]
     if (src.name, data["login"], data["server"]) != ident:
-        log.warning(f"Сметката в '{src.name}' се смени точно сега - пропускам тази свещ.")
+        log.warning(f"The account in '{src.name}' changed just now - skipping this bar.")
         return False
     df = add_features(data["df"])
     last_closed = df.index[-1]
     bar_seconds = df.index.to_series().diff().median().total_seconds()
     if is_stale(last_closed, bar, bar_seconds, MAX_SIGNAL_AGE_BARS):
-        log.info(f"Пазарът току-що е отворил след пауза (последна свещ {last_closed}) - "
-                 "сигналът е стар, изчаквам следващата свещ.")
+        log.info(f"The market has just opened after a break (last bar {last_closed}) - "
+                 "the signal is old, waiting for the next bar.")
         return True
 
     d = signal_engine.decide(df, settings, model, scaler)
-    log.info(f"{d.text} (свещи от '{src.name}')")
+    log.info(f"{d.text} (bars from '{src.name}')")
     BOARD.record_signal(d.signal, d.threshold, src.name, strategy=settings["strategy"], reason=d.reason)
     if d.side is None:
         BOARD.maybe_write(handles, force=True)
@@ -301,19 +303,19 @@ def on_new_bar(src, ident, handles, model, scaler, settings, bar) -> bool:
     for h in targets:
         r = h.wait_reply(ids[h.name], max(0.1, deadline - time.monotonic()))
         if r is None:
-            status, text = "error", "няма отговор"
+            status, text = "error", "no answer"
         elif not r["ok"]:
-            status, text = "error", f"ГРЕШКА ({r['error']})"
+            status, text = "error", f"ERROR ({r['error']})"
         else:
             status, text = r["data"].get("status"), describe_result(r["data"])
         parts.append(f"{h.name}: {text}")
         results.append({"account": h.name, "status": status, "text": text})
     if duplicates:
-        log.warning("Пропуснати като дубликати: " + "; ".join(duplicates))
+        log.warning("Skipped as duplicates: " + "; ".join(duplicates))
     down = [h.name for h in handles if not h.alive() or h.gave_up]
     if down:
-        parts.append(f"не работят: {', '.join(down)}")
-    log.info("Резултат по сметки -> " + " | ".join(parts))
+        parts.append(f"not working: {', '.join(down)}")
+    log.info("Result by accounts -> " + " | ".join(parts))
     BOARD.record_results(results)
     BOARD.maybe_write(handles, force=True)
     return True
@@ -333,11 +335,11 @@ def run(handles, model, scaler, settings, check_interval, city=None):
         try:
             news.refresh()
         except Exception as e:  # the calendar never stops the bot
-            log.warning(f"Календарът с новините: {e}")
+            log.warning(f"The news calendar: {e}")
         src = pick_source(handles)
         if src is None:
             if not waiting_logged and time.monotonic() - started > 60:
-                log.warning("Нито една сметка не е готова (свързана с брокера) - чакам...")
+                log.warning("No account is ready (connected to the broker) - waiting...")
                 waiting_logged = True
             # source and last_bar stay: once the connection is back, a bar that closed in the meantime is
             # traded if it closed less than max_delay ago (the check below).
@@ -347,7 +349,8 @@ def run(handles, model, scaler, settings, check_interval, city=None):
         reply = src.wait_reply(src.send("bar_time"), REPLY_TIMEOUT_SECONDS)
         if not reply or not reply["ok"]:
             if not src.cooling_down():  # otherwise the same error is repeated at every check
-                log.warning(f"'{src.name}' не отговори за текущата свещ ({reply['error'] if reply else 'няма отговор'}).")
+                log.warning(f"'{src.name}' did not answer about the current bar "
+                            f"({reply['error'] if reply else 'no answer'}).")
                 src.cooldown_until = time.monotonic() + SOURCE_COOLDOWN_SECONDS
             continue
         data = reply["data"]
@@ -356,9 +359,9 @@ def run(handles, model, scaler, settings, check_interval, city=None):
         if ident != source:
             BOARD.note_source(src.name, data["login"], data["server"])
             if source is None:
-                log.info(f"Свещите за сигнала идват от '{src.name}' (сметка {data['login']}, {data['server']}).")
+                log.info(f"The bars for the signal come from '{src.name}' (account {data['login']}, {data['server']}).")
             else:
-                log.warning(f"Източникът на свещи вече е '{src.name}' (сметка {data['login']}, {data['server']}).")
+                log.warning(f"The source of the bars is now '{src.name}' (account {data['login']}, {data['server']}).")
             # Another server (another broker) may be in another time zone, and the bar time may "jump":
             # then we start over and wait for a new bar. On the same server the clock is the same, so
             # we go on: a bar that closes just while the source is changing is not missed.
@@ -368,28 +371,28 @@ def run(handles, model, scaler, settings, check_interval, city=None):
         bar = data["bar"]
         if last_bar is None:
             last_bar = bar
-            log.info(f"Текущата свещ ({bar}) още се формира - първият сигнал ще е при затварянето ѝ.")
+            log.info(f"The current bar ({bar}) is still forming - the first signal will be at its close.")
             continue
         if bar <= last_bar:  # the same bar (or a terminal lagging behind after the source changed)
             continue
         last_bar = bar
         if data["tick"] is None:
-            log.warning("Няма текуща цена при източника - пропускам тази свещ.")
+            log.warning("There is no current price at the source - skipping this bar.")
             continue
         delay = bar_close_delay(data["tick"], bar)
         if delay < 0:  # the price is from before the new bar: MT5 is still synchronising after a lost connection
-            log.warning("Последната цена при източника е по-стара от новата свещ (връзката току-що се е "
-                        "върнала?) - не се вижда колко е закъсняла свещта, пропускам я.")
+            log.warning("The last price at the source is older than the new bar (did the connection just "
+                        "come back?) - it is not known how late the bar is, skipping it.")
             continue
         if delay > settings["max_delay"]:
-            log.warning(f"Свещта е затворена преди {delay / 60:.0f} мин (връзката е прекъсвала?) - "
-                        "сигналът е закъснял, изчаквам следващата свещ.")
+            log.warning(f"The bar closed {delay / 60:.0f} min ago (was the connection lost?) - "
+                        "the signal is late, waiting for the next bar.")
             continue
         try:
             if not on_new_bar(src, ident, handles, model, scaler, settings, bar):
                 source, last_bar = None, None
         except Exception as e:
-            log.exception(f"Грешка при обработка на свещта: {e}")
+            log.exception(f"Error while processing the bar: {e}")
 
 
 def stop_all(handles, timeout=15):
@@ -410,24 +413,25 @@ def stop_all(handles, timeout=15):
             h.proc.join(0.2)
         h.pump()
         if h.proc.is_alive():
-            log.warning(f"'{h.name}' не спря навреме - прекратявам процеса.")
+            log.warning(f"'{h.name}' did not stop in time - ending the process.")
             h.proc.terminate()
             h.proc.join(5)
 
 
 def main():
-    parser = argparse.ArgumentParser(description="Един сигнал - сделка в няколко MT5 сметки едновременно")
-    parser.add_argument("--accounts", default=config.ACCOUNTS_FILE, help="път до accounts.toml")
-    parser.add_argument("--check", action="store_true", help="само провери accounts.toml и спри")
+    parser = argparse.ArgumentParser(description="One signal - a trade in several MT5 accounts at the same time")
+    parser.add_argument("--accounts", default=config.ACCOUNTS_FILE, help="path to accounts.toml")
+    parser.add_argument("--check", action="store_true", help="only check accounts.toml and exit")
     parser.add_argument("--yes", action="store_true",
-                        help="не питай за потвърждение при разрешени реални сметки (автоматичен старт)")
+                        help="do not ask for confirmation when real accounts are allowed (automatic start)")
     args = parser.parse_args()
 
     setup_logging()
     if not args.check:
         if not acquire_instance_lock():  # the status is not touched here: it belongs to the running bot
-            log.error("Друг бот от тази папка (sync_bot.py или live_bot.py) вече работи - втори не пускам. "
-                      "За рестарт: спри го (stop_bot.cmd или файл STOP) и пусни отново.")
+            log.error("Another bot from this folder (sync_bot.py or live_bot.py) is already running - not starting a "
+                      "second one. "
+                      "To restart: stop it (stop_bot.cmd or a STOP file) and start it again.")
             sys.exit(3)
         clear_stop_file(log)  # an old STOP file from a previous stop
         BOARD.events = EVENTS
@@ -455,21 +459,21 @@ def refresh_phone_panel(wait_seconds=10.0):
         import phone_app
         if not phone_app.panel_running() or not phone_app.panel_outdated():
             return
-        log.info("Кодът на сървъра за телефона е обновен - рестартирам го, за да покаже новата страница.")
+        log.info("The code of the phone server is updated - restarting it, so that it shows the new page.")
         open(phone_app.STOP_FLAG, "w").close()
         deadline = time.monotonic() + wait_seconds
         while time.monotonic() < deadline:
             time.sleep(0.3)
             if not phone_app.panel_running():
                 phone_app.launch_panel()
-                log.info("Сървърът за телефона е пуснат отново. В телефона обнови страницата (дръпни надолу).")
+                log.info("The phone server is up again. Refresh the page on the phone (pull down).")
                 return
             if not phone_app.panel_outdated():  # start_bot.cmd has already started a new server in place of the old one
-                log.info("Сървърът за телефона вече работи с новия код. В телефона обнови страницата (дръпни надолу).")
+                log.info("The phone server now works with the new code. Refresh the page on the phone (pull down).")
                 return
-        log.warning("Сървърът за телефона не спря навреме: новата страница ще се появи след рестарт на компютъра.")
+        log.warning("The phone server did not stop in time: the new page will appear after a restart of the computer.")
     except Exception as e:
-        log.warning(f"Не мога да рестартирам сървъра за телефона ({e}). Ботът продължава нормално.")
+        log.warning(f"Cannot restart the phone server ({e}). The bot goes on normally.")
 
 
 def startup_error_text(e):
@@ -485,7 +489,7 @@ def _startup_error_text(e):
     if errors:
         return errors[-1]
     if isinstance(e, SystemExit):
-        return f"изход с код {e.code}"
+        return f"exit with code {e.code}"
     return f"{type(e).__name__}: {e}"
 
 
@@ -515,13 +519,13 @@ def prepare(args):
     for a in accounts:
         log.info(describe_account(a))
     if args.check:
-        log.info(f"{os.path.basename(args.accounts)} е наред: {len(enabled)} включени сметки.")
+        log.info(f"{os.path.basename(args.accounts)} is fine: {len(enabled)} enabled accounts.")
         return None
 
     if config.DRY_RUN:
-        log.info("DRY_RUN=True в config.py: никоя сметка не праща поръчки, само се логва (главен прекъсвач).")
-    log.info("Разходи (execution_costs.py): " + ec.guards_text(ec.guard_settings(config), datetime.now(timezone.utc))
-             + ". Спредът и поръчките се записват в logs/spread_*.csv и logs/executions_*.csv.")
+        log.info("DRY_RUN=True in config.py: no account sends orders, everything is only logged (the main switch).")
+    log.info("Costs (execution_costs.py): " + ec.guards_text(ec.guard_settings(config), datetime.now(timezone.utc))
+             + ". The spread and the orders are written to logs/spread_*.csv and logs/executions_*.csv.")
     real_live = [a.login for a in enabled if a.allow_real and a.mode == "live" and not config.DRY_RUN]
     if will_ask_yes(real_live, args.yes):
         BOARD.write_phase(config.STATUS_FILE, "waiting_yes")  # the phone: "waiting for YES on the computer"
@@ -534,8 +538,8 @@ def prepare(args):
         except (Exception, SystemExit) as e:
             if signals["strategy"] == "ml":
                 raise
-            log.warning(f"Моделът няма да потвърждава сигналите: {e}")
-    log.info(f"Активна стратегия: {signal_engine.describe(signals)} (DRY_RUN={config.DRY_RUN}).")
+            log.warning(f"The model will not confirm the signals: {e}")
+    log.info(f"Active strategy: {signal_engine.describe(signals)} (DRY_RUN={config.DRY_RUN}).")
     settings = {
         **signals, "symbol": config.SYMBOL, "timeframe": config.TIMEFRAME, "n_bars": N_BARS,
         "sl_mult": config.SL_ATR_MULT, "tp_mult": config.TP_ATR_MULT,
@@ -559,9 +563,10 @@ def start_city():
         proc = subprocess.Popen([sys.executable, os.path.join(config.BASE_DIR, "city_bot.py"), "--parent",
                                  str(os.getpid())], **kw)
     except OSError as e:
-        log.warning(f"Градът не тръгна ({e}). AI ботът продължава нормално.")
+        log.warning(f"The city did not start ({e}). The AI bot goes on normally.")
         return None
-    log.info("Градът тръгна: роботите-скалпери в сесията на САЩ (лог: logs/city_bot.log; 3D: бутон 'Град' в телефона).")
+    log.info("The city is up: the scalper robots in the US session (log: logs/city_bot.log; 3D: the 'City' button on "
+             "the phone).")
     return proc
 
 
@@ -611,29 +616,31 @@ class CityProcess:
         if code is None:
             if self._silent(now) < self.SILENT_SECONDS:
                 return
-            log.error(f"Градът не е писал нищо от {self.SILENT_SECONDS // 60} мин (увиснал) - прекратявам процеса.")
+            log.error(f"The city has not written anything for {self.SILENT_SECONDS // 60} min (it hangs) - ending the "
+                      "process.")
             self.proc.kill()
             self._quiet = 0.0
             return
         if code in self.ON_PURPOSE:
-            log.info(f"Градът приключи сам (код {code}): не го пускам отново.")
+            log.info(f"The city finished by itself (code {code}): not starting it again.")
             self.gave_up = True
             return
         if self.dead_since is None:
             self.dead_since = now
-            log.error(f"Градът спря неочаквано (код {code}). Рестарт след {RESTART_BACKOFF_SECONDS} s.")
+            log.error(f"The city stopped unexpectedly (code {code}). Restart in {RESTART_BACKOFF_SECONDS} s.")
             return
         if now - self.dead_since < RESTART_BACKOFF_SECONDS:
             return
         self.restarts = [t for t in self.restarts if now - t < RESTART_WINDOW_SECONDS]
         if len(self.restarts) >= MAX_RESTARTS:
             self.gave_up = True
-            log.error(f"Градът падна {MAX_RESTARTS} пъти за {RESTART_WINDOW_SECONDS // 60} мин - спирам опитите. "
-                      "Виж logs/city_bot.log; AI ботът продължава.")
+            log.error(f"The city crashed {MAX_RESTARTS} times in {RESTART_WINDOW_SECONDS // 60} min - no more "
+                      "attempts. "
+                      "See logs/city_bot.log; the AI bot goes on.")
             return
         self.restarts.append(now)
         self.dead_since, self._quiet = None, 0.0
-        log.warning(f"Пускам града отново (опит {len(self.restarts)}/{MAX_RESTARTS}).")
+        log.warning(f"Starting the city again (attempt {len(self.restarts)}/{MAX_RESTARTS}).")
         self.proc = self.start_fn() or self.proc
 
     def stop(self):
@@ -653,11 +660,11 @@ def run_accounts(accounts, enabled, bundle, settings):
     BOARD.maybe_write(handles, force=True)
     write_pid("sync_bot")
     if keep_awake(True):
-        log.info("Компютърът няма да заспи, докато ботът работи (екранът пак може да изгасне). "
-                 "Изключва се с KEEP_PC_AWAKE = False в config.py.")
+        log.info("The computer will not go to sleep while the bot is running (the screen can still turn off). "
+                 "Turn this off with KEEP_PC_AWAKE = False in config.py.")
     for h in handles:
         h.start()
-    log.info(f"Пуснати {len(handles)} сметки. Спиране: Ctrl+C или файл STOP в {config.BASE_DIR}")
+    log.info(f"Started {len(handles)} accounts. To stop: Ctrl+C or a STOP file in {config.BASE_DIR}")
     copier = city = None
     try:
         copier = start_copier(enabled)  # signals from Telegram (TELEGRAM_CHANNEL); None = off
@@ -665,7 +672,7 @@ def run_accounts(accounts, enabled, bundle, settings):
         run(handles, bundle["model"] if bundle else None, bundle["scaler"] if bundle else None,
             settings, config.CHECK_INTERVAL_SECONDS, city)
     except KeyboardInterrupt:
-        log.info("Спиране по заявка на потребителя (Ctrl+C).")
+        log.info("Stopping on the user's request (Ctrl+C).")
     finally:
         if copier is not None:
             copier.stop()
@@ -675,7 +682,7 @@ def run_accounts(accounts, enabled, bundle, settings):
         BOARD.maybe_write(handles, force=True, running=False)
         keep_awake(False)
         remove_pid("sync_bot")
-        log.info("Всички сметки са спрени. Отворените позиции остават.")
+        log.info("All accounts are stopped. The open positions stay.")
 
 
 if __name__ == "__main__":

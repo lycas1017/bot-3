@@ -50,7 +50,7 @@ def terminal_state(path=None):
     """Folders, account and the exact name of gold from the current MT5."""
     if not mt5.initialize(**({"path": path} if path else {})):
         code, desc = mt5.last_error()
-        raise SystemExit(f"Не мога да се свържа с MT5 ({code}): {desc}")
+        raise SystemExit(f"Cannot connect to MT5 ({code}): {desc}")
     try:
         term, acc = mt5.terminal_info(), mt5.account_info()
         try:
@@ -66,18 +66,19 @@ def stop_bots():
     """The STOP file, and waiting for the bots' processes (by logs/*.pid) to really disappear."""
     bots = running_bot_pids()
     if not bots:
-        say("  Нямаше пуснат бот.")
+        say("  No bot was running.")
         return
     open(config.STOP_FILE, "w").close()  # it stays; deleted automatically at the next start of a bot
-    say("  Чакам да спрат: " + ", ".join(f"{name} (PID {pid})" for name, pid in bots.items()))
+    say("  Waiting for them to stop: " + ", ".join(f"{name} (PID {pid})" for name, pid in bots.items()))
     deadline = time.time() + BOTS_STOP_TIMEOUT
     while time.time() < deadline:
         if not any(pid_alive(pid) for pid in bots.values()):
-            say("  Ботовете спряха.")
+            say("  The bots stopped.")
             time.sleep(3)
             return
         time.sleep(2)
-    raise SystemExit("Ботовете не спряха за 3 минути - не рестартирам MT5. Файлът STOP остава; виж прозореца на бота.")
+    raise SystemExit("The bots did not stop within 3 minutes - not restarting MT5. The STOP file stays; see the "
+                     "bot's window.")
 
 
 def _powershell(command):
@@ -142,36 +143,39 @@ def main():
         exe, data_path, login, symbol = terminal_state(os.getenv("MT5_PATH"))
         ex5 = os.path.join(data_path, "MQL5", "Experts", "AI_Forest", "AI_Forest_EA.ex5")
         if not os.path.isfile(ex5):
-            raise SystemExit(f"Няма {ex5}. Първо пусни: python install_ea.py")
-        say(f"  {exe} | сметка {login} | символ {symbol}")
+            raise SystemExit(f"There is no {ex5}. First run: python install_ea.py")
+        say(f"  {exe} | account {login} | symbol {symbol}")
 
-        say("2) Спирам ботовете (ако вървят), за да не пуснат MT5 отново по време на рестарта")
+        say("2) Stopping the bots (if they run), so that they do not start MT5 again during the restart")
         stop_bots()
 
-        say("3) Затварям MT5 нормално и го пускам с EA-то")
+        say("3) Closing MT5 normally and starting it with the EA")
         if not close_terminal(exe):
-            raise SystemExit("MT5 не се затвори за 90 s (може би има отворен прозорец в него). Затвори го ръчно и пусни пак.")
+            raise SystemExit("MT5 did not close within 90 s (maybe a window is open in it). Close it by hand and run "
+                             "this again.")
         ini = write_ini(data_path, symbol)
         # A portable installation keeps the data in its own folder: we start it that way again.
         portable = os.path.normcase(os.path.abspath(data_path)) == os.path.normcase(os.path.dirname(exe))
         started = time.time()
         launch(exe, ini, portable)
-        say(f"  Пуснат: {exe} /config:{ini}")
+        say(f"  Started: {exe} /config:{ini}")
 
-        say("4) Чакам самопроверката на EA-то")
+        say("4) Waiting for the EA's self-test")
         selftest = os.path.join(data_path, "MQL5", "Files", "AI_Forest", f"selftest_{login}_{symbol}.csv")
         if not wait_for_selftest(selftest, started - 5):
-            raise SystemExit(f"EA-то не записа {selftest} за {SELFTEST_TIMEOUT} s. Виж раздел Experts в MT5.")
-        say(f"  Готово: {selftest}")
+            raise SystemExit(f"The EA did not write {selftest} within {SELFTEST_TIMEOUT} s. See the Experts "
+                             "tab in MT5.")
+        say(f"  Done: {selftest}")
 
-        say("5) Сравнение с Python бота (check_ea.py)")
+        say("5) Comparison with the Python bot (check_ea.py)")
         import check_ea
         result = check_ea.main()
-        say("  " + ("EA-то смята точно като Python бота." if result == 0 else "Има разлики - виж logs/check_ea.log."))
-        say("\nEA-то работи в MT5 (DRY RUN) до затварянето на MT5. Пусни отново sync_bot.py, ако го ползваш.")
+        say("  " + ("The EA calculates exactly like the Python bot." if result == 0 else "There are differences - see "
+                                                                                         "logs/check_ea.log."))
+        say("\nThe EA works in MT5 (DRY RUN) until MT5 is closed. Start sync_bot.py again if you use it.")
         return result
     except SystemExit as e:
-        say(f"СПРЯХ: {e}")
+        say(f"STOPPED: {e}")
         return 1
     finally:
         with open(REPORT, "w", encoding="utf-8") as f:

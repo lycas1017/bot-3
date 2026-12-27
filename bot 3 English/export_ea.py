@@ -31,7 +31,7 @@ PER_LINE = 8
 def _fmt(x):
     v = float(x)
     if not np.isfinite(v):
-        raise SystemExit(f"Моделът съдържа невалидно число ({v}) - не може да се експортира.")
+        raise SystemExit(f"The model contains an invalid number ({v}) - it cannot be exported.")
     return repr(v)  # the shortest notation that restores the same double
 
 
@@ -56,7 +56,7 @@ def flatten(model):
         right.extend(np.where(leaf, -1, t.children_right + off).tolist())
         v = t.value[:, 0, :]
         if v.shape[1] != n_classes:
-            raise SystemExit("Неочаквана форма на дърветата (класовете не съвпадат).")
+            raise SystemExit("Unexpected shape of the trees (the classes do not match).")
         value.extend(v.reshape(-1).tolist())
     return (np.array(feat), np.array(thr), np.array(left), np.array(right),
             np.array(value), np.array(roots))
@@ -81,11 +81,11 @@ def main():
     bundle = load_model_bundle()
     model, scaler = bundle["model"], bundle["scaler"]
     if list(bundle.get("features", FEATURE_COLUMNS)) != list(FEATURE_COLUMNS):
-        raise SystemExit("Индикаторите в model.pkl не съвпадат с FEATURE_COLUMNS - обучи модела отново.")
+        raise SystemExit("The indicators in model.pkl do not match FEATURE_COLUMNS - train the model again.")
     if [int(c) for c in model.classes_] != [-1, 0, 1]:
-        raise SystemExit(f"EA-то очаква класове [-1, 0, 1], а моделът има {list(model.classes_)}.")
+        raise SystemExit(f"The EA expects classes [-1, 0, 1], but the model has {list(model.classes_)}.")
     if getattr(scaler, "mean_", None) is None or len(scaler.mean_) != len(FEATURE_COLUMNS):
-        raise SystemExit("StandardScaler в model.pkl не е за тези индикатори.")
+        raise SystemExit("The StandardScaler in model.pkl is not for these indicators.")
 
     arrays = flatten(model)
     feat, thr, left, right, value, roots = arrays
@@ -125,10 +125,11 @@ def main():
     X = scaler.mean_ + scaler.scale_ * rng.normal(0, 1.5, size=(500, len(FEATURE_COLUMNS)))
     diff = np.abs(predict_like_ea(arrays, scaler.mean_, scaler.scale_, X) - model.predict_proba(scaler.transform(pd.DataFrame(X, columns=FEATURE_COLUMNS))))
     if diff.max() > 1e-9:
-        raise SystemExit(f"Проверката НЕ мина: разлика {diff.max():.3g} спрямо sklearn. Файлът не е за ползване.")
+        raise SystemExit(f"The check did NOT pass: a difference of {diff.max():.3g} from sklearn. The file must not "
+                         "be used.")
     size_kb = os.path.getsize(OUT_FILE) / 1024
-    print(f"Записах {OUT_FILE} ({size_kb:.0f} KB): {n_trees} дървета, {n_nodes} възела.")
-    print(f"Проверка спрямо sklearn: OK (макс. разлика {diff.max():.1e} на 500 входа). Модел: {model_id}")
+    print(f"Written {OUT_FILE} ({size_kb:.0f} KB): {n_trees} trees, {n_nodes} nodes.")
+    print(f"Check against sklearn: OK (max. difference {diff.max():.1e} on 500 inputs). Model: {model_id}")
     return OUT_FILE
 
 

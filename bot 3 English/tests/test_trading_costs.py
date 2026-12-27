@@ -96,7 +96,7 @@ class Orders(Base):
         res = s.execute(self.signal(), threshold=0.40, sl_mult=1.5, tp_mult=3.0, deviation=20, magic=MAGIC,
                         max_delay=300, bar_seconds=3600, max_entry_deviation_atr=0.01)
         self.assertEqual(res["status"], "skipped")
-        self.assertIn("отдалечила", res["text"])
+        self.assertIn("away from the signal", res["text"])
         self.assertEqual(mt5.SENT, [])
 
     def test_strategy_entry_deviation_within_limit_can_trade(self):
@@ -213,7 +213,7 @@ class Guards(Base):
         mt5.set_tick(3589.50, 3590.50, SRV_10 + 6)          # 100 pts = over 3 times the usual one
         res = self.execute(s)
         self.assertEqual((res["status"], res["reason"]), ("skipped", "spread"))
-        self.assertIn("100 т.", res["text"])
+        self.assertIn("100 pts", res["text"])
         r = self.journal(s)[0]
         self.assertEqual((float(r["spread_points"]), float(r["typical_spread_points"])), (100.0, 30.0))
         mt5.set_tick(3589.50, 3589.85, SRV_10 + 7)          # 35 pts: normal
@@ -243,7 +243,7 @@ class Guards(Base):
                   time_s=day0 - 600)                                            # yesterday: does not count
         res = self.execute(s)
         self.assertEqual((res["status"], res["reason"]), ("skipped", "daily_cap"))
-        self.assertIn("6 сделки", res["text"])
+        self.assertIn("6 trades", res["text"])
         with mock.patch.object(config, "MAX_TRADES_PER_DAY", 7):
             self.assertEqual(self.execute(s)["status"], "done")
 
@@ -338,7 +338,7 @@ class Report(Base):
         self.assertTrue(os.path.exists(base + ".csv"))
         with open(base + ".csv", encoding="utf-8-sig") as f:
             rows = list(csv.DictReader(f))
-        self.assertEqual((len(rows), rows[0]["изход_по"]), (1, "SL"))
+        self.assertEqual((len(rows), rows[0]["exit_by"]), (1, "SL"))
         mtime = os.path.getmtime(base + ".json")
         time.sleep(0.02)
         s._week_archived = None
@@ -457,8 +457,8 @@ class AlgoTrading(Base):
             w.housekeeping()
             self.assertEqual(calls, [1035.0, 1935.0])
         text = "\n".join(logs.output)
-        self.assertEqual(text.count("се изключи. Ако остане така 30 s"), 2)  # once per switch-off, not every 5 s
-        self.assertEqual(text.count("ще рестартира MT5 след около"), 1)
+        self.assertEqual(text.count("was turned off. If it stays like that for 30 s"), 2)  # once per switch-off, not every 5 s
+        self.assertEqual(text.count("will restart MT5 in about"), 1)
 
     def test_no_restart_while_someone_uses_the_computer(self):
         """On 2-3 Dec the button was turning off seconds after every start of MT5 (a click "to turn it on" out of
@@ -481,7 +481,7 @@ class AlgoTrading(Base):
             clock[0] += 5
             w.housekeeping()
         self.assertEqual(len(calls), 1)
-        self.assertEqual("\n".join(logs.output).count("Някой ползва компютъра"), 1)
+        self.assertEqual("\n".join(logs.output).count("Someone is using the computer"), 1)
 
     def test_your_rule_restart_even_while_you_use_the_computer(self):
         """8 Dec 16:31 the button was turned off with a click, and the bot waited for the mouse to stop. Your rule:
@@ -519,7 +519,7 @@ class AlgoTrading(Base):
                 wall[0] += 5
                 w.housekeeping()
         self.assertEqual(calls, [])
-        self.assertIn("след сигнала на AI бота", "\n".join(logs.output))
+        self.assertIn("after the AI bot's signal", "\n".join(logs.output))
         clock[0] += 60
         wall[0] += 60                             # 100 s after the hour
         w.housekeeping()
@@ -528,14 +528,14 @@ class AlgoTrading(Base):
     def test_the_off_note_carries_the_hint_once(self):
         calls, clock = [], [1000.0]
         w = self.watched(calls, clock)
-        w.algo_watch.probe = lambda: "Подсказка: последно действие преди 3 s, отпред е terminal64.exe."
+        w.algo_watch.probe = lambda: "Hint: the last action was 3 s ago, in front is terminal64.exe."
         w.housekeeping()
         mt5.TERMINAL.trade_allowed = False
         with self.assertLogs(self.log, "INFO") as logs:
             for _ in range(4):
                 clock[0] += 5
                 w.housekeeping()
-        self.assertEqual("\n".join(logs.output).count("отпред е terminal64.exe"), 1)
+        self.assertEqual("\n".join(logs.output).count("in front is terminal64.exe"), 1)
 
     def test_switched_off_and_on_by_hand_is_left_alone(self):
         calls, clock = [], [1000.0]
@@ -550,7 +550,7 @@ class AlgoTrading(Base):
         clock[0] += 60
         w.housekeeping()
         self.assertEqual(calls, [])
-        self.assertIn("включен отново", "\n".join(logs.output))
+        self.assertIn("is on again", "\n".join(logs.output))
 
     def test_at_most_n_restarts_in_24_hours(self):
         calls, clock = [], [1000.0]
@@ -563,7 +563,7 @@ class AlgoTrading(Base):
                     clock[0] += 60
                     w.housekeeping()
             self.assertEqual(len(calls), 2)     # at start + one by the guard = 2 in 24 hours
-            self.assertEqual("\n".join(logs.output).count("пъти за 24 часа"), 1)
+            self.assertEqual("\n".join(logs.output).count("times in 24 hours"), 1)
             clock[0] = calls[0] + 24 * 3600 + 1  # the 24 hours have passed
             w.housekeeping()
             w.housekeeping()

@@ -66,7 +66,7 @@ class Worker:
         if self.attached:
             if mt5.terminal_info() is not None:
                 return True
-            self.log.warning("Връзката с терминала се изгуби (затворен ли е MT5?) - ще опитам отново.")
+            self.log.warning("The connection to the terminal was lost (is MT5 closed?) - I will try again.")
             self.attached = False
             mt5.shutdown()
         now = time.monotonic()
@@ -76,13 +76,13 @@ class Worker:
             connect(path=self.spec["terminal"], portable=self.spec["portable"])
         except Exception as e:
             self.last_connect_error = str(e)
-            self.log.warning(f"Не мога да се свържа с {self.spec['terminal']}: {e} Нов опит след {self.backoff} s.")
+            self.log.warning(f"Cannot connect to {self.spec['terminal']}: {e} Next attempt in {self.backoff} s.")
             self.next_attempt = now + self.backoff
             self.backoff = min(self.backoff * 2, MAX_BACKOFF_SECONDS)
             return False
         self.attached, self.backoff = True, 5
         self.last_connect_error = ""
-        self.log.info(f"Свързан с терминала {self.spec['terminal']}")
+        self.log.info(f"Connected to the terminal {self.spec['terminal']}")
         return True
 
     def ready(self) -> bool:
@@ -160,7 +160,7 @@ class Worker:
         except Exception as e:  # the phone is secondary: an error here does not stop trading
             if not self.snapshot_error_logged:
                 self.snapshot_error_logged = True
-                self.log.warning(f"Не мога да взема баланса и позициите за телефона: {e}")
+                self.log.warning(f"Cannot get the balance and the positions for the phone: {e}")
             return
         if snap is not None:
             self.reply_q.put(snap)
@@ -187,7 +187,7 @@ class Worker:
                 data = self.status()
             elif op in ("bar_time", "rates"):
                 if not self.ready():
-                    raise RuntimeError(self.session.reason or "няма връзка с терминала")
+                    raise RuntimeError(self.session.reason or "no connection to the terminal")
                 ses = self.session
                 data = {"login": ses.login, "server": ses.server}  # which account the bars come from
                 if op == "bar_time":
@@ -198,9 +198,9 @@ class Worker:
                     data.update(df=get_rates(ses.symbol, s["timeframe"], n_bars=s["n_bars"]))
             elif op == "signal":
                 if self.stop_event.is_set():
-                    data = {"status": "skipped", "text": "ботът спира"}
+                    data = {"status": "skipped", "text": "the bot is stopping"}
                 elif not self.ensure_attached():
-                    data = {"status": "skipped", "text": "няма връзка с терминала"}
+                    data = {"status": "skipped", "text": "no connection to the terminal"}
                 else:
                     data = self.session.execute(cmd["signal"], threshold=cmd.get("threshold", s["threshold"]),
                                                 sl_mult=cmd.get("sl_mult", s["sl_mult"]),
@@ -210,11 +210,11 @@ class Worker:
                                                 comment=cmd.get("comment", "ai-signal"),
                                                 max_entry_deviation_atr=cmd.get("max_entry_deviation_atr"))
             else:
-                raise ValueError(f"непозната команда {op!r}")
+                raise ValueError(f"unknown command {op!r}")
             self.reply_q.put({"id": rid, "ok": True, "data": data})
         except Exception as e:
             if op == "signal":
-                self.log.exception(f"Грешка при изпълнение на сигнала: {e}")
+                self.log.exception(f"Error while executing the signal: {e}")
             self.reply_q.put({"id": rid, "ok": False, "error": str(e)})
         self.send_status()
 
@@ -233,7 +233,7 @@ class Worker:
             if time.monotonic() - last_house >= HOUSEKEEPING_SECONDS:
                 last_house = time.monotonic()
                 if parent is not None and not parent.is_alive():
-                    self.log.warning("Главният процес (sync_bot.py) го няма - спирам.")
+                    self.log.warning("The main process (sync_bot.py) is gone - stopping.")
                     break
                 self.housekeeping()
 
@@ -254,4 +254,4 @@ def worker_main(spec, settings, cmd_q, reply_q, log_q, stop_event):
         pass
     finally:
         mt5.shutdown()
-        log.info("Връзката с терминала е затворена.")
+        log.info("The connection to the terminal is closed.")

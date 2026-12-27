@@ -174,5 +174,5 @@ class StatusBoard:
         except Exception as e:
             if not self._error_logged:
                 self._error_logged = True
-                logging.getLogger("sync").warning(f"Не мога да запиша статуса за телефона ({e}). "
-                                                  "Ботът продължава нормално.")
+                logging.getLogger("sync").warning(f"Cannot write the status for the phone ({e}). "
+                                                  "The bot goes on normally.")

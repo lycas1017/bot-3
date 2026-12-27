@@ -33,7 +33,9 @@ def _log_path(override, name):
 
 EXPECT_FILE = os.path.join(config.BASE_DIR, "replay_expectations.json")
 SESSION_NAMES = {"asia": "Asia", "london": "London", "us": "New York"}
-SIM_MODE = "симулация"
+# How the simulated trades are marked in city_trades.csv. The second name is from the rows that the older
+# Bulgarian version wrote: without it they would count as real trades.
+SIM_MODES = ("simulation", "\u0441\u0438\u043c\u0443\u043b\u0430\u0446\u0438\u044f")
 
 
 def cfg(name, default):
@@ -72,7 +74,7 @@ def read_trades(path=None):
         except ValueError:
             continue
         out.append({"robot": r[1], "market": r[3], "mode": r[4], "side": r[5], "opened": opened, "closed": closed,
-                    "pnl": pnl, "sim": r[4] == SIM_MODE, "why": r[14] if len(r) > 14 else ""})
+                    "pnl": pnl, "sim": r[4] in SIM_MODES, "why": r[14] if len(r) > 14 else ""})
     return out
 
 
@@ -305,7 +307,7 @@ class Reporter:
             title, lines = fn(loc)
         except Exception as e:  # the report is secondary: an error in it does not stop the city
             import logging
-            logging.getLogger("city").exception(f"Отчет {key}: {e}")
+            logging.getLogger("city").exception(f"Report {key}: {e}")
             return
         notify("\n".join(lines), kind="report", title=title, dedupe_seconds=60)
 

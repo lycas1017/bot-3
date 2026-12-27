@@ -93,10 +93,10 @@ class RiskManager:
             day = date.fromisoformat(data["day"])
             equity = float(data["day_start_equity"])
             if not (math.isfinite(equity) and equity >= 0):
-                raise ValueError(f"невалидна наличност {equity}")
+                raise ValueError(f"invalid equity {equity}")
         except (OSError, ValueError, KeyError, TypeError) as e:  # TypeError: the file is not {"day": ...}
             self._invalid_state_day = datetime.now(timezone.utc).date()
-            log.error(f"Не мога да прочета {self.state_file} ({e}) - спирам новите сделки до следващия UTC ден.")
+            log.error(f"Cannot read {self.state_file} ({e}) - no new trades until the next UTC day.")
             return
         # Only the two together: a day without a starting equity turned the daily limit off until the end of the day.
         self._day, self._day_start_equity = day, equity
@@ -117,7 +117,7 @@ class RiskManager:
                 os.remove(tmp)
             except OSError:
                 pass
-            log.warning(f"Не мога да запиша {self.state_file}: {e}")
+            log.warning(f"Cannot write {self.state_file}: {e}")
 
     def _refresh_day(self, equity: float):
         today = datetime.now(timezone.utc).date()
@@ -159,7 +159,7 @@ class RiskManager:
         positions = mt5.positions_get(symbol=symbol)
         if positions is None:
             # Error in the check: we do not know how many positions there are -> we do not open a new one.
-            log.error(f"positions_get() върна грешка {mt5.last_error()} - не отварям нова позиция.")
+            log.error(f"positions_get() returned an error {mt5.last_error()} - not opening a new position.")
             return False
         # The trades copied from Telegram (signal_copier.py) and the city's robots (city_bot.py)
         # have their own limits and do not stop the AI signals.
@@ -182,13 +182,13 @@ class RiskManager:
         if account is None or info is None or sl_distance_price <= 0 or not info.trade_tick_size:
             return 0.0
         if account.balance <= 0:  # a new/empty account: otherwise the message below divides by zero
-            log.warning(f"Балансът на сметката е {account.balance} {account.currency} - пропускам сделката.")
+            log.warning(f"The account balance is {account.balance} {account.currency} - skipping the trade.")
             return 0.0
 
         tick_value = info.trade_tick_value_loss or info.trade_tick_value
         money_per_price = tick_value / info.trade_tick_size
         if money_per_price <= 0:
-            log.error(f"Невалидна стойност на тик за {symbol} - пропускам сделката.")
+            log.error(f"Invalid tick value for {symbol} - skipping the trade.")
             return 0.0
 
         lot = compute_lot_size(account.balance, self.risk_percent, sl_distance_price, money_per_price,
@@ -196,9 +196,9 @@ class RiskManager:
         if lot == 0.0:
             min_lot_risk = info.volume_min * sl_distance_price * money_per_price
             log.warning(
-                f"Дори минималният лот {info.volume_min} би рискувал {min_lot_risk:.2f} {account.currency} "
-                f"({min_lot_risk / account.balance * 100:.1f}% от баланса), а лимитът е {self.risk_percent}%. "
-                f"Пропускам сделката. Нужен е баланс поне ~{min_lot_risk / self.risk_percent * 100:.0f} "
-                f"{account.currency} (или по-голям RISK_PERCENT, ако приемаш по-голям риск)."
+                f"Even the minimum lot {info.volume_min} would risk {min_lot_risk:.2f} {account.currency} "
+                f"({min_lot_risk / account.balance * 100:.1f}% of the balance), and the limit is {self.risk_percent}%. "
+                f"Skipping the trade. A balance of at least ~{min_lot_risk / self.risk_percent * 100:.0f} "
+                f"{account.currency} is needed (or a larger RISK_PERCENT, if you accept more risk)."
             )
         return lot

@@ -18,7 +18,7 @@ class ConnectionDiagnosticsTests(unittest.TestCase):
         with mock.patch.object(data_utils.mt5, "initialize", return_value=False) as initialize, \
              mock.patch.object(data_utils.mt5, "last_error", return_value=(-10003, "IPC initialize failed")), \
              mock.patch.object(data_utils.mt5, "shutdown") as shutdown:
-            with self.assertRaisesRegex(RuntimeError, "една и съща сесия"):
+            with self.assertRaisesRegex(RuntimeError, "in the same session"):
                 data_utils.connect()
         self.assertEqual(initialize.call_args.kwargs["timeout"], data_utils.INITIALIZE_TIMEOUT_MS)
         shutdown.assert_called_once_with()

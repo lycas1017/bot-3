@@ -133,7 +133,7 @@ class Files(unittest.TestCase):
         self.assertIn("[Pane-32843]\r\nID=32843\r\nIsVisible=1\r\n", self.get("config/terminal.ini"))
         self.assertIn("ToolboxTab=0\r\n", self.get("config/terminal.ini"))
         self.assertTrue(os.path.exists(os.path.join(self.data, "config", "common.ini.view.bak")))
-        self.assertTrue(any("XAUUSD е отпред" in line for line in rep.lines))
+        self.assertTrue(any("XAUUSD chart is in front" in line for line in rep.lines))
 
     def run_restore(self, close_ok=True, kind="demo"):
         calls, state = [], {EXE: {"kind": kind, "data_path": self.data, "t": 1}}

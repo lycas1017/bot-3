@@ -40,8 +40,8 @@ def connect(account=None, password=None, server=None, path=None, portable=False)
     if path:
         if not os.path.isfile(path):
             raise RuntimeError(
-                f"Пътят до MT5 сочи към несъществуващ файл: {path}\n"
-                "Поправи пътя до terminal64.exe (MT5_PATH в .env или terminal в accounts.toml)."
+                f"The path to MT5 points to a file that does not exist: {path}\n"
+                "Correct the path to terminal64.exe (MT5_PATH in .env or terminal in accounts.toml)."
             )
         kwargs["path"] = path
     if portable:
@@ -58,40 +58,42 @@ def connect(account=None, password=None, server=None, path=None, portable=False)
     if not mt5.initialize(timeout=INITIALIZE_TIMEOUT_MS, **kwargs):
         code, desc = mt5.last_error()
         if code == -6:  # Authorization failed: the account does not accept the login
-            hint = ("MT5 не може да влезе в сметката. В MT5: File -> Login to Trade Account. "
-                    "Ако демо сметката е изтекла, отвори нова: File -> Open an Account.")
+            hint = ("MT5 cannot log into the account. In MT5: File -> Login to Trade Account. "
+                    "If the demo account has expired, open a new one: File -> Open an Account.")
         elif code == -10003:
-            hint = ("Python не достига IPC канала на терминала. Провери точния път до terminal64.exe и че MT5 и Python "
-                    "работят под един и същ Windows потребител, в една и съща сесия и с еднакво ниво на права. "
-                    "Затвори и отвори отново MT5 и бота в същата сесия.")
+            hint = ("Python cannot reach the terminal's IPC channel. Check the exact path to terminal64.exe and that "
+                    "MT5 and Python "
+                    "run under the same Windows user, in the same session and with the same level of rights. "
+                    "Close MT5 and the bot and open them again in the same session.")
         elif code in (-10004, -10005):
-            hint = ("IPC връзката с MT5 прекъсна или не отговори. Провери дали терминалът е отворен и не се рестартира; "
-                    "пусни терминала и Python под един и същ Windows потребител и с еднакво ниво на права.")
+            hint = ("The IPC connection to MT5 was lost or did not answer. Check whether the terminal is open and is "
+                    "not restarting; "
+                    "start the terminal and Python under the same Windows user and with the same level of rights.")
         else:
-            hint = "Провери дали MT5 е инсталиран и отворен, избрания terminal64.exe и входа в сметката."
+            hint = "Check whether MT5 is installed and open, the chosen terminal64.exe and the login to the account."
         try:
             mt5.shutdown()
         except Exception:
             pass
-        raise RuntimeError(f"MT5 initialize() неуспешен ({code}): {desc}. {hint}")
+        raise RuntimeError(f"MT5 initialize() failed ({code}): {desc}. {hint}")
 
     # Without a connection to the server MT5 gives only the old bars saved on disk,
     # and the bot would work with old data without you noticing.
     if not wait_for_server():
         mt5.shutdown()
         raise RuntimeError(
-            "MetaTrader 5 е отворен, но НЕ е свързан със сървъра на брокера "
-            "(долу вдясно в MT5 няма връзка), затова няма нови данни.\n"
-            "Влез в сметката: File -> Login to Trade Account. Ако демо сметката е изтекла, "
-            "отвори нова: File -> Open an Account. Причината се вижда в MT5, раздел Journal."
+            "MetaTrader 5 is open, but it is NOT connected to the broker's server "
+            "(MT5 shows no connection at the bottom right), so there is no new data.\n"
+            "Log into the account: File -> Login to Trade Account. If the demo account has expired, "
+            "open a new one: File -> Open an Account. The reason is shown in MT5, in the Journal tab."
         )
 
     info = mt5.account_info()
     if info is None:
         mt5.shutdown()
         raise RuntimeError(
-            "Свързан съм с терминала, но няма активна сметка. "
-            "Влез ръчно в MT5 поне веднъж и провери MT5_ACCOUNT/MT5_PASSWORD/MT5_SERVER в .env."
+            "I am connected to the terminal, but there is no active account. "
+            "Log in by hand in MT5 at least once and check MT5_ACCOUNT/MT5_PASSWORD/MT5_SERVER in .env."
         )
     if path:
         remember_terminal(path, info)
@@ -104,7 +106,7 @@ def _before_launch(path, portable):
         mt5_autostart.before_launch(path, portable)
     except Exception as e:  # a convenience: an error here does not stop the connection to MT5
         import logging
-        logging.getLogger(__name__).warning(f"MT5: не успях да подготвя Algo Trading за пускането ({e}).")
+        logging.getLogger(__name__).warning(f"MT5: could not prepare Algo Trading for the start ({e}).")
 
 
 def remember_terminal(path, info):
@@ -169,7 +171,7 @@ def resolve_symbol(preferred: str) -> str:
     symbols = mt5.symbols_get()
     if symbols is None:
         code, desc = mt5.last_error()
-        raise RuntimeError(f"Не мога да прочета символите на брокера ({code}): {desc}")
+        raise RuntimeError(f"Cannot read the broker's symbols ({code}): {desc}")
     bases = (preferred,) + SYMBOL_ALIASES.get(preferred.upper(), ())
     found = [s for s in symbols if any(_symbol_matches(s.name, b) for b in bases)]
     if len(found) > 1:  # with several, we prefer the ones visible in Market Watch
@@ -180,13 +182,13 @@ def resolve_symbol(preferred: str) -> str:
         return found[0].name
     if not found:
         raise RuntimeError(
-            f"Не намирам {preferred} (или {', '.join(bases[1:]) or 'подобно име'}) при този брокер. "
-            "Виж точното име в Market Watch и го впиши като symbol = \"...\" в accounts.toml."
+            f"Cannot find {preferred} (or {', '.join(bases[1:]) or 'a similar name'}) at this broker. "
+            "See the exact name in Market Watch and write it as symbol = \"...\" in accounts.toml."
         )
     names = ", ".join(s.name for s in found)
     raise RuntimeError(
-        f"Има няколко символа за {preferred}: {names}. Избери един и го впиши като "
-        "symbol = \"...\" в accounts.toml (или SYMBOL в config.py)."
+        f"There are several symbols for {preferred}: {names}. Choose one and write it as "
+        "symbol = \"...\" in accounts.toml (or SYMBOL in config.py)."
     )
 
 
@@ -200,15 +202,15 @@ def get_rates(symbol: str, timeframe, n_bars: int = 2000, include_current: bool 
     """
     if not mt5.symbol_select(symbol, True):
         raise RuntimeError(
-            f"Символ '{symbol}' не може да се избере. Провери точното му име в Market Watch "
-            f"(брокерите го изписват различно, напр. XAUUSD / XAUUSDm / GOLD)."
+            f"The symbol '{symbol}' cannot be selected. Check its exact name in Market Watch "
+            f"(brokers write it differently, e.g. XAUUSD / XAUUSDm / GOLD)."
         )
 
     start_pos = 0 if include_current else 1
     rates = mt5.copy_rates_from_pos(symbol, timeframe, start_pos, n_bars)
     if rates is None or len(rates) == 0:
         code, desc = mt5.last_error()
-        raise RuntimeError(f"Неуспешно взимане на данни за {symbol} ({code}): {desc}")
+        raise RuntimeError(f"Could not get the data for {symbol} ({code}): {desc}")
 
     df = pd.DataFrame(rates)
     df["time"] = pd.to_datetime(df["time"], unit="s")
@@ -222,7 +224,7 @@ def current_bar_time(symbol: str, timeframe) -> pd.Timestamp:
     rates = mt5.copy_rates_from_pos(symbol, timeframe, 0, 1)
     if rates is None or len(rates) == 0:
         code, desc = mt5.last_error()
-        raise RuntimeError(f"Неуспешно взимане на текущата свещ за {symbol} ({code}): {desc}")
+        raise RuntimeError(f"Could not get the current bar for {symbol} ({code}): {desc}")
     return pd.to_datetime(int(rates[-1]["time"]), unit="s")
 
 

@@ -49,55 +49,55 @@ class AccountSpec:
 
 def _number(value, where, key, lo, hi):
     if isinstance(value, bool) or not isinstance(value, (int, float)):
-        raise AccountsError(f"{where}: {key} трябва да е число, а е {value!r}")
+        raise AccountsError(f"{where}: {key} must be a number, but it is {value!r}")
     if not (lo < value <= hi):
-        raise AccountsError(f"{where}: {key} = {value} е извън разрешеното (над {lo} и до {hi})")
+        raise AccountsError(f"{where}: {key} = {value} is outside the allowed range (above {lo} and up to {hi})")
     return float(value)
 
 
 def _parse_account(raw, defaults, index):
     where = f"[[account]] #{index}"
     if not isinstance(raw, dict):
-        raise AccountsError(f"{where}: трябва да е таблица [[account]]")
+        raise AccountsError(f"{where}: must be a table [[account]]")
     if isinstance(raw.get("name"), str):
-        where = f"сметка '{raw['name']}'"
+        where = f"account '{raw['name']}'"
     unknown = set(raw) - ACCOUNT_KEYS
     if unknown:
-        raise AccountsError(f"{where}: непознати настройки {sorted(unknown)} (позволени: {sorted(ACCOUNT_KEYS)})")
+        raise AccountsError(f"{where}: unknown settings {sorted(unknown)} (allowed: {sorted(ACCOUNT_KEYS)})")
     data = {**defaults, **raw}
 
     name = data.get("name")
     if not isinstance(name, str) or not NAME_RE.match(name):
-        raise AccountsError(f"{where}: name е задължително - до 32 латински букви, цифри, - или _ (напр. \"demo1\")")
+        raise AccountsError(f"{where}: name is required - up to 32 Latin letters, digits, - or _ (e.g. \"demo1\")")
     terminal = data.get("terminal")
     if not isinstance(terminal, str) or not terminal.strip():
-        raise AccountsError(f"{where}: terminal е задължително - пълният път до terminal64.exe")
+        raise AccountsError(f"{where}: terminal is required - the full path to terminal64.exe")
 
     login = data.get("login")
     if login is not None and (isinstance(login, bool) or not isinstance(login, int) or login <= 0):
-        raise AccountsError(f"{where}: login трябва да е номерът на сметката (цяло положително число)")
+        raise AccountsError(f"{where}: login must be the account number (a positive whole number)")
     server = data.get("server")
     if server is not None and (not isinstance(server, str) or not server.strip()):
-        raise AccountsError(f"{where}: server трябва да е името на сървъра от MT5, напр. \"MetaQuotes-Demo\"")
+        raise AccountsError(f"{where}: server must be the server name from MT5, e.g. \"MetaQuotes-Demo\"")
     symbol = data.get("symbol")
     if symbol is not None and (not isinstance(symbol, str) or not symbol.strip()):
-        raise AccountsError(f"{where}: symbol трябва да е име на символ, напр. \"XAUUSD\"")
+        raise AccountsError(f"{where}: symbol must be a symbol name, e.g. \"XAUUSD\"")
 
     mode = data.get("mode", "dry_run")
     if mode not in MODES:
-        raise AccountsError(f"{where}: mode трябва да е \"dry_run\" или \"live\", а е {mode!r}")
+        raise AccountsError(f"{where}: mode must be \"dry_run\" or \"live\", but it is {mode!r}")
     flags = {}
     for key in ("allow_real", "portable", "enabled", "signal_source"):
         value = data.get(key, key == "enabled")
         if not isinstance(value, bool):
-            raise AccountsError(f"{where}: {key} трябва да е true или false (без кавички)")
+            raise AccountsError(f"{where}: {key} must be true or false (without quotes)")
         flags[key] = value
     if flags["allow_real"] and login is None:
-        raise AccountsError(f"{where}: allow_real = true изисква login = <номерът на реалната сметка>")
+        raise AccountsError(f"{where}: allow_real = true requires login = <the number of the real account>")
 
     positions = data.get("max_open_positions", 1)
     if isinstance(positions, bool) or not isinstance(positions, int) or not (1 <= positions <= MAX_POSITIONS):
-        raise AccountsError(f"{where}: max_open_positions трябва да е цяло число от 1 до {MAX_POSITIONS}")
+        raise AccountsError(f"{where}: max_open_positions must be a whole number from 1 to {MAX_POSITIONS}")
 
     return AccountSpec(
         name=name, terminal=terminal.strip(), login=login, server=server.strip() if server else None,
@@ -116,53 +116,53 @@ def load_accounts(path, check_paths=True) -> list[AccountSpec]:
         with open(path, "rb") as f:
             data = tomllib.load(f)
     except FileNotFoundError:
-        raise AccountsError(f"Няма файл {path}. Копирай accounts.example.toml като accounts.toml.")
+        raise AccountsError(f"There is no file {path}. Copy accounts.example.toml as accounts.toml.")
     except tomllib.TOMLDecodeError as e:
         raise AccountsError(
-            f"{os.path.basename(path)} не е валиден TOML: {e}. Ако е заради път за Windows в двойни "
-            "кавички, сложи го в единични: terminal = 'C:\\Program Files\\MetaTrader 5\\terminal64.exe'")
+            f"{os.path.basename(path)} is not valid TOML: {e}. If it is because of a Windows path in double "
+            "quotes, put it in single ones: terminal = 'C:\\Program Files\\MetaTrader 5\\terminal64.exe'")
 
     unknown = set(data) - {"defaults", "account"}
     if unknown:
-        raise AccountsError(f"Непознати секции {sorted(unknown)}: позволени са само [defaults] и [[account]]")
+        raise AccountsError(f"Unknown sections {sorted(unknown)}: only [defaults] and [[account]] are allowed")
     defaults = data.get("defaults", {})
     if not isinstance(defaults, dict):
-        raise AccountsError("[defaults] трябва да е таблица")
+        raise AccountsError("[defaults] must be a table")
     bad = set(defaults) - DEFAULT_KEYS
     if bad:
-        raise AccountsError(f"[defaults]: непознати настройки {sorted(bad)} (позволени: {sorted(DEFAULT_KEYS)})")
+        raise AccountsError(f"[defaults]: unknown settings {sorted(bad)} (allowed: {sorted(DEFAULT_KEYS)})")
     raw_accounts = data.get("account", [])
     if not isinstance(raw_accounts, list) or not raw_accounts:
-        raise AccountsError("Няма нито една сметка: добави поне една секция [[account]]")
+        raise AccountsError("There is no account at all: add at least one section [[account]]")
 
     accounts = [_parse_account(raw, defaults, i + 1) for i, raw in enumerate(raw_accounts)]
 
     names = [a.name.lower() for a in accounts]
     dup = sorted({n for n in names if names.count(n) > 1})
     if dup:
-        raise AccountsError(f"Повтарящо се име на сметка: {dup}")
+        raise AccountsError(f"Repeated account name: {dup}")
     enabled = [a for a in accounts if a.enabled]
     if not enabled:
-        raise AccountsError("Всички сметки са с enabled = false - няма какво да търгува")
+        raise AccountsError("All accounts have enabled = false - there is nothing to trade")
 
     seen_terminals, seen_logins = {}, {}
     for a in enabled:
         if check_paths and not os.path.isfile(a.terminal):
-            raise AccountsError(f"сметка '{a.name}': няма файл {a.terminal} - провери пътя до terminal64.exe")
+            raise AccountsError(f"account '{a.name}': there is no file {a.terminal} - check the path to terminal64.exe")
         key = os.path.normcase(os.path.abspath(a.terminal))
         if key in seen_terminals:
             raise AccountsError(
-                f"'{seen_terminals[key]}' и '{a.name}' сочат към един и същ терминал. Всяка сметка трябва "
-                "да е в отделна инсталация на MT5, иначе двата процеса ще търгуват в една и съща сметка.")
+                f"'{seen_terminals[key]}' and '{a.name}' point to the same terminal. Every account must "
+                "be in its own MT5 installation, otherwise both processes will trade in the same account.")
         seen_terminals[key] = a.name
         if a.login is not None:
             if a.login in seen_logins:
-                raise AccountsError(f"Сметка {a.login} е и в '{seen_logins[a.login]}', и в '{a.name}' - "
-                                    "така ще търгува двойно")
+                raise AccountsError(f"Account {a.login} is both in '{seen_logins[a.login]}' and in '{a.name}' - "
+                                    "it would trade twice")
             seen_logins[a.login] = a.name
     sources = [a.name for a in enabled if a.signal_source]
     if len(sources) > 1:
-        raise AccountsError(f"signal_source = true е позволено само за една сметка, а е за {sources}")
+        raise AccountsError(f"signal_source = true is allowed for only one account, but it is set for {sources}")
     return accounts
 
 
@@ -174,11 +174,11 @@ def _toml_string(value: str) -> str:
 def write_default_accounts(path, terminal_path, login, server, kind):
     """accounts.toml with one terminal (the one that is open at the moment), DRY RUN only."""
     text = (
-        f"# Създаден автоматично от sync_bot.py на {datetime.now():%Y-%m-%d %H:%M}.\n"
-        "# Всички възможни настройки и пример с няколко сметки: accounts.example.toml\n"
+        f"# Created automatically by sync_bot.py on {datetime.now():%Y-%m-%d %H:%M}.\n"
+        "# All possible settings and an example with several accounts: accounts.example.toml\n"
         "\n"
         "[defaults]\n"
-        "mode = \"dry_run\"              # \"live\" = праща поръчки (и DRY_RUN = False в config.py)\n"
+        "mode = \"dry_run\"              # \"live\" = sends orders (and DRY_RUN = False in config.py)\n"
         "risk_percent = 1.0\n"
         "max_daily_loss_percent = 3.0\n"
         "max_open_positions = 1\n"
@@ -187,8 +187,8 @@ def write_default_accounts(path, terminal_path, login, server, kind):
         "name = \"main\"\n"
         f"terminal = {_toml_string(terminal_path)}\n"
         "signal_source = true\n"
-        f"# В момента на създаване MT5 беше на сметка {login} ({kind}, {server}).\n"
-        "# Без login ботът следва сметката, в която си влязъл/влязла в MT5.\n"
+        f"# When this file was created, MT5 was on account {login} ({kind}, {server}).\n"
+        "# Without login the bot follows the account you are logged into in MT5.\n"
     )
     with open(path, "w", encoding="utf-8") as f:
         f.write(text)

@@ -277,8 +277,8 @@ def close_terminal(exe_path, pids_fn=running_pids, run=subprocess.run, sleep=tim
     left = sorted(old & set(pids_fn(exe_path)))
     if not left:
         return True
-    (logger or log).warning(f"MT5 не се затвори нормално за {force_after:.0f} s (вероятно е отворен прозорец в него): "
-                            "спирам го принудително. Позициите остават при брокера със своите SL/TP.")
+    (logger or log).warning(f"MT5 did not close normally within {force_after:.0f} s (probably a window is open in it): "
+                            "stopping it by force. The positions stay at the broker with their SL/TP.")
     for pid in left:
         run(["taskkill", "/F", "/PID", str(pid)], capture_output=True, **kwargs)
     return gone(FORCE_WAIT_SECONDS)
@@ -298,9 +298,10 @@ def before_launch(path, portable=False, pids_fn=None, appdata=None, logger=None)
         return None  # a real or unknown account: the button is only in your hands
     res = enable_algo_on_start(path, portable, appdata, seen.get("data_path"))
     if res == "patched":
-        logger.info("MT5: Algo Trading ще е включен при пускането (демо сметка, config/common.ini).")
+        logger.info("MT5: Algo Trading will be on at the start (demo account, config/common.ini).")
     elif res == "missing":
-        logger.warning("MT5: не намирам настройките му (config/common.ini) - Algo Trading не е включен сам.")
+        logger.warning("MT5: cannot find its settings (config/common.ini) - Algo Trading is not turned on "
+                       "automatically.")
     return res
 
 
@@ -311,21 +312,22 @@ def restart_with_algo(path, portable=False, pids_fn=None, close_fn=None, appdata
     force = float(getattr(config, "MT5_ALGO_FORCE_CLOSE_SECONDS", 0) or 0)
     close_fn = close_fn or (lambda p: close_terminal(p, pids_fn=pids_fn or running_pids,
                                                      force_after=force if force > 0 else None, logger=logger))
-    logger.warning("Algo Trading в MT5 е изключен (демо сметка): затварям MT5 и го пускам отново с включен "
-                   "Algo Trading. Позициите остават при брокера със своите SL/TP.")
+    logger.warning("Algo Trading in MT5 is off (demo account): closing MT5 and starting it again with "
+                   "Algo Trading on. The positions stay at the broker with their SL/TP.")
     if not close_fn(path):
-        logger.warning("MT5 не се затвори: Algo Trading остава изключен засега (ботът опитва пак по-късно). "
-                       "Включи го с бутона горе в MT5.")
+        logger.warning("MT5 did not close: Algo Trading stays off for now (the bot tries again later). "
+                       "Turn it on with the button at the top of MT5.")
         return False
     if (pids_fn or running_pids)(path):
         # 3 Dec: the city starts MT5 as soon as it closes (with its own setting from before_launch), and the
         # wait saw the new process and wrote "did not close" while the button was already on
-        logger.info("MT5 вече е пуснат отново от другия процес на бота: настройките не се пипат, докато работи.")
+        logger.info("MT5 was already started again by the bot's other process: the settings are not touched while "
+                    "it runs.")
         return True
     res = enable_algo_on_start(path, portable, appdata, last_seen(path).get("data_path"))
     if res == "missing":
-        logger.warning("Не намирам настройките на MT5 (config/common.ini): пускам го без промяна. "
-                       "Включи Algo Trading с бутона горе в MT5.")
+        logger.warning("Cannot find the MT5 settings (config/common.ini): starting it without a change. "
+                       "Turn Algo Trading on with the button at the top of MT5.")
     return True
 
 
@@ -402,9 +404,9 @@ def who_switched_it() -> str:
     idle = input_idle_seconds()
     if idle is None:
         return ""
-    return (f"Подсказка: последно действие с мишката/клавиатурата преди {idle:.0f} s, отпред е "
-            f"{_front_program()}. До ~10 s при отпред terminal64.exe: вероятно клик (на място или "
-            "отдалечено); минути: изключила го е програма, не клик.")
+    return (f"Hint: the last action with the mouse/keyboard was {idle:.0f} s ago, in front is "
+            f"{_front_program()}. Up to ~10 s with terminal64.exe in front: probably a click (at the computer or "
+            "remotely); minutes: a program turned it off, not a click.")
 
 
 def keep_on() -> bool:
@@ -469,7 +471,7 @@ class AlgoWatch:
         first, self.started = not self.started, True
         if allowed:
             if self.off_since is not None:
-                self._say("on", "Бутонът 'Algo Trading' в MT5 е включен отново.", warning=False)
+                self._say("on", "The 'Algo Trading' button in MT5 is on again.", warning=False)
             self.off_since, self._said = None, None
             return False
         if first:
@@ -481,35 +483,38 @@ class AlgoWatch:
         self.restarts = [t for t in self.restarts if now - t < self.DAY_SECONDS]
         if self.off_since is None:
             self.off_since = now
-            self._say("off", f"Бутонът 'Algo Trading' в MT5 се изключи. Ако остане така {grace:.0f} s, ботът "
-                             "рестартира MT5 с включен бутон (демо сметка; позициите остават със своите SL/TP)."
+            self._say("off", f"The 'Algo Trading' button in MT5 was turned off. If it stays like that for {grace:.0f} "
+                             "s, the bot "
+                             "restarts MT5 with the button on (demo account; the positions stay with their SL/TP)."
                              + self._clue())
         if now - self.off_since < grace:
             return False
         if len(self.restarts) >= limit:
-            self._say("limit", f"Algo Trading пак е изключен, а ботът вече рестартира MT5 {len(self.restarts)} "
-                               "пъти за 24 часа: спира да го включва сам, за да не върти MT5 в кръг. "
-                               "Включи го с бутона горе в MT5 (с един клик) или с refresh_bot.cmd.")
+            self._say("limit", f"Algo Trading is off again, and the bot has already restarted MT5 {len(self.restarts)} "
+                               "times in 24 hours: it stops turning it on by itself, so as not to restart MT5 in a "
+                               "circle. "
+                               "Turn it on with the button at the top of MT5 (one click) or with refresh_bot.cmd.")
             return False
         wait = cooldown - (now - self.restarts[-1]) if self.restarts else 0.0
         if wait > 0:
-            self._say("cooldown", f"Algo Trading пак е изключен: ботът ще рестартира MT5 след около "
-                                  f"{max(1, round(wait / 60))} мин (най-често веднъж на {cooldown / 60:.0f} мин).")
+            self._say("cooldown", f"Algo Trading is off again: the bot will restart MT5 in about "
+                                  f"{max(1, round(wait / 60))} min (at most once every {cooldown / 60:.0f} min).")
             return False
         into_hour = self.wall() % 3600
         if into_hour >= 3600 - 30 or into_hour < 90:
             # the restart holds up the AI bot for up to a minute (on 3 Dec at 16:24 and 21:24 it did not answer
             # for the bar), and on the hour the AI bot decides on the bar that has just closed: from 30 s before
             # to 90 s after it MT5 is not restarted
-            self._say("bar", "Algo Trading е изключен: ботът ще рестартира MT5 веднага след сигнала на "
-                             "AI бота за този час (около 2 мин).", warning=False)
+            self._say("bar", "Algo Trading is off: the bot will restart MT5 right after the AI bot's signal "
+                             "for this hour (about 2 min).", warning=False)
             return False
         if self._busy() is not None:
             need = max(0.0, float(getattr(config, "MT5_ALGO_IDLE_SECONDS", 120)))
-            self._say("busy", "Някой ползва компютъра, затова ботът не затваря MT5 под ръката му: ще го "
-                              "рестартира с включен Algo Trading, щом мишката и клавиатурата не се пипат "
-                              f"{need:.0f} s. Ако си на компютъра и бутонът е червен, един клик го включва; "
-                              "зелен ли е, не го пипай.", warning=False)
+            self._say("busy", "Someone is using the computer, so the bot does not close MT5 in front of them: it will "
+                              "restart it with Algo Trading on as soon as the mouse and the keyboard are not "
+                              "touched for "
+                              f"{need:.0f} s. If you are at the computer and the button is red, one click turns it on; "
+                              "if it is green, do not touch it.", warning=False)
             return False
         self.restarts.append(now)
         self.off_since, self._said = None, None

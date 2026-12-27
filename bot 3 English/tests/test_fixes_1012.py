@@ -292,10 +292,10 @@ class Stops(unittest.TestCase):
         tick = SimpleNamespace(bid=100.00, ask=100.10, last=0.0)
         lot, _, _, note = trading_core.fit_stops(qqqm_info(), tick, True, 114, 0.05, 0.24)   # x3.5
         self.assertEqual(lot, 0.0)
-        self.assertIn("пропускам", note)
+        self.assertIn("skipping", note)
         lot, _, _, note = trading_core.fit_stops(qqqm_info(), tick, True, 1, 0.14, 0.24)     # 1 / 1.25 < 1
         self.assertEqual(lot, 0.0)
-        self.assertIn("минималния", note)
+        self.assertIn("minimum", note)
 
 
 class StopsInSendOrder(unittest.TestCase):

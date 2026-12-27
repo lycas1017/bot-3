@@ -58,13 +58,14 @@ def brake_path():
 INSTANCE_LOCK = "city_instance.lck"
 COLORS = ["#22d3ee", "#e879f9", "#a3e635", "#fbbf24", "#a78bfa", "#f472b6", "#2dd4bf", "#fb923c", "#38bdf8",
           "#fb7185", "#facc15", "#4ade80"]
-TRADE_HEADER = ["Дата (Ню Йорк)", "Робот", "Стратегия", "Пазар", "Режим", "Посока", "Инструмент", "Количество",
-                "Отворена", "Цена вход", "Затворена", "Цена изход", "Печалба", "Печалба %", "Причина"]
-EXIT_TEXT = {"tp": "цел (TP)", "sl": "стоп (SL)", "invalid": "сетъпът изчезна", "time": "твърде дълго в сделка",
-             "eod": "краят на сесията", "stop": "градът спря", "server": "SL/TP при брокера", "gone": "затворена извън бота",
-             "user": "от телефона", "lock": "заключена печалба", "goal": "целта на сесията (заключена)",
-             "brake": "аварийна спирачка (спад от върха)", "battery": "батерията свършва"}
-# The thoughts and signs in the city are as in the clip (English); the log and the CSV stay in Bulgarian.
+TRADE_HEADER = ["Date (New York)", "Robot", "Strategy", "Market", "Mode", "Direction", "Instrument", "Quantity",
+                "Opened", "Entry price", "Closed", "Exit price", "Profit", "Profit %", "Reason"]
+EXIT_TEXT = {"tp": "target (TP)", "sl": "stop (SL)", "invalid": "the setup faded", "time": "too long in the trade",
+             "eod": "end of the session", "stop": "the city stopped", "server": "SL/TP at the broker",
+             "gone": "closed outside the bot", "user": "from the phone", "lock": "locked profit",
+             "goal": "session goal (locked)", "brake": "emergency brake (drop from the peak)",
+             "battery": "the battery is running out"}
+# The thoughts and signs in the city are as in the clip (short); the CSV has the fuller texts above.
 EXIT_EN = {"tp": "target hit", "sl": "stop hit", "invalid": "setup faded", "time": "too long in trade",
            "eod": "closing bell", "stop": "city stopped", "server": "closed at the broker", "gone": "closed outside the bot",
            "user": "closed from the phone", "lock": "profit locked", "goal": "session goal locked",
@@ -86,7 +87,7 @@ def launch_export_fx():
     """10 Dec: export_fx.py in a background process, without a window; its output goes to logs/export_fx.log."""
     script = os.path.join(config.BASE_DIR, "export_fx.py")
     if not os.path.exists(script):
-        log.warning("export_fx.py го няма в папката на бота.")
+        log.warning("export_fx.py is not in the bot's folder.")
         return False
     import subprocess
     os.makedirs(config.LOG_DIR, exist_ok=True)
@@ -101,7 +102,7 @@ def launch_export_fx():
             subprocess.Popen([sys.executable, script, "--keep"], stdout=out, **kw)
         return True
     except OSError as e:
-        log.warning(f"export_fx.py не тръгна: {e}")
+        log.warning(f"export_fx.py did not start: {e}")
         return False
 
 
@@ -358,7 +359,7 @@ class Worker:
             return False
         old, self.clocked_out = self.clocked_out, None
         self.think("new daily limits · back to work", now, "info")
-        log.info(f"{self.name}: с новите дневни лимити роботът се връща на работа (беше приключил: {old}).")
+        log.info(f"{self.name}: with the new daily limits the robot goes back to work (it had finished: {old}).")
         self.engine.dirty = True
         return True
 
@@ -615,7 +616,7 @@ class Worker:
                 self.enter_option(now, side, word, clock)
         except HttpError as e:
             self.think(f"order rejected: {e.text}", now, "warn")
-            log.warning(f"{self.name}: поръчката не мина ({e}).")
+            log.warning(f"{self.name}: the order did not go through ({e}).")
 
     def _ref(self, side):
         """ORB: the boundary that was broken (for 'setup faded'); VWAP/EMA follow their level."""
@@ -704,7 +705,7 @@ class Worker:
         self.think(f"{tag}FIRE {word} {pos['lot']} lot @ {fmt_px(pos['entry'])} (SL {fmt_px(pos['sl'])} · "
                    f"TP {fmt_px(pos['tp'])}) · {pos.get('why_in', '')}", now, "fire")
         log.info(f"{self.name}: {word} {pos['lot']} {self.symbol} @ {pos['entry']} SL {pos['sl']} TP {pos['tp']} "
-                 f"({'демо' if pos['kind'] == 'mt5' else 'симулация'})")
+                 f"({'demo' if pos['kind'] == 'mt5' else 'simulation'})")
 
     def enter_option(self, now, side, word, clock):
         eng = self.engine
@@ -743,7 +744,7 @@ class Worker:
                         "why_in": self.entry_reason(side)}
             self.think(f"FIRE {word} ×{qty} @ {ask:.2f} ({self.underlying} {spot:.2f}) · waiting for the fill", now,
                        "fire")
-            log.info(f"{self.name}: поръчка {qty} x {c['symbol']} @ {ask} (Alpaca paper)")
+            log.info(f"{self.name}: order {qty} x {c['symbol']} @ {ask} (Alpaca paper)")
             return
         strike = float(round(spot))
         years = ss.years_to_expiry(now, expiry, eng.calendar)
@@ -760,7 +761,7 @@ class Worker:
         self.engine.event(f"{self.name} TEST bought {qty} {self.word(side)} @ {ask:.2f} · simulation", "info", self,
                           side=side, qty=qty, px=ask, act="test_open")
         self.think(f"FIRE {word} ×{qty} @ {ask:.2f} ({self.underlying} {spot:.2f})", now, "fire")
-        log.info(f"{self.name}: {word} {qty} x {self.pos['contract']} @ {ask} (симулация)")
+        log.info(f"{self.name}: {word} {qty} x {self.pos['contract']} @ {ask} (simulation)")
 
     # ---------- managing the trade ----------
     def lock_mt5(self, p, fav):
@@ -1001,7 +1002,7 @@ class Worker:
                 p["wait_open"] = why
                 self.think(f"want to sell ({EXIT_EN.get(why, why)}), but the options market is closed · "
                            "selling at the next open", now, "warn")
-                log.warning(f"{self.name}: пазарът на опции е затворен - продажбата ({why}) чака отварянето.")
+                log.warning(f"{self.name}: the options market is closed - the sale ({why}) waits for the opening.")
             return
         if why:
             p.pop("wait_open", None)
@@ -1098,14 +1099,14 @@ class Worker:
         last = next((b for b in reversed(bars) if b.t + ss.BAR_SECONDS <= since), None)
         ref_px, a = p.get("now") or p.get("entry"), p.get("atr") or 0.0
         if p["kind"] == "mt5sim" and last and ref_px and abs(last.c - ref_px) > 4 * a + (p.get("spread") or 0) + 0.002 * ref_px:
-            log.warning(f"{self.name}: свещите не съвпадат с последната цена ({last.c:.2f} / {ref_px:.2f}) - "
-                        f"без преизчисляване след прекъсването.")
+            log.warning(f"{self.name}: the bars do not match the last price ({last.c:.2f} / {ref_px:.2f}) - "
+                        f"no recalculation after the outage.")
             bars = []  # we leave it alone: it goes on normally at the current price
         n, res = self.replay(p, bars, since, now)
         p.pop("gap_t", None)
         if res:
             t, px, pnl, why = res
-            log.info(f"{self.name}: след прекъсване ({n} мин без бота) сделката се затваря по свещите: "
+            log.info(f"{self.name}: after an outage ({n} min without the bot) the trade is closed by the bars: "
                      f"{datetime.fromtimestamp(t):%H:%M} @ {px:.2f} ({why}).")
             self.book(t, px, pnl, why)
         else:
@@ -1119,7 +1120,7 @@ class Worker:
         it is recalculated from the bars. -> True (repaired), False (not needed/possible), None (no bars)."""
         eng = self.engine
         row = eng.find_trade_row(self.name, h["opened"])
-        if row is None or len(row) < 15 or row[4] != "симулация" or h.get("exit") in (None, h.get("entry")):
+        if row is None or len(row) < 15 or row[4] not in bot_reports.SIM_MODES or h.get("exit") in (None, h.get("entry")):
             h["fixed"] = "skip"
             return False
         start = max(h["opened"], eng.alive_before(h["t"], marks) or h["opened"])
@@ -1137,8 +1138,9 @@ class Worker:
                 return False
             if abs(r0.close - entry) > 4 * r0.atr + 0.002 * entry:
                 # The bars do not match the entry price (e.g. a wrong time zone): nothing is written.
-                log.warning(f"{self.name}: свещите около {datetime.fromtimestamp(h['opened']):%H:%M} ({r0.close:.2f}) не "
-                            f"съвпадат с входа ({entry:.2f}) - сделката не се преизчислява.")
+                log.warning(f"{self.name}: the bars around {datetime.fromtimestamp(h['opened']):%H:%M} "
+                            f"({r0.close:.2f}) do not "
+                            f"match the entry ({entry:.2f}) - the trade is not recalculated.")
                 h["fixed"] = "mismatch"
                 return False
             bid, ask = eng.mt5.quote(self.symbol) if eng.mt5 and eng.mt5.ok else (None, None)
@@ -1178,8 +1180,9 @@ class Worker:
             self.clocked_out = v if v in ("goal", "max_loss") else (
                 "max_trades" if self.day_trades() >= cfg("CITY_MAX_TRADES", 6) else None)
         eng.rewrite_trade_row(self.name, h, row)
-        log.info(f"{self.name}: сделката от {datetime.fromtimestamp(h['opened']):%H:%M} е преизчислена по свещите "
-                 f"(компютърът е бил изключен): {fmt_money(old)} -> {fmt_money(pnl)} ({why}).")
+        log.info(f"{self.name}: the trade from {datetime.fromtimestamp(h['opened']):%H:%M} was recalculated from "
+                 "the bars "
+                 f"(the computer was off): {fmt_money(old)} -> {fmt_money(pnl)} ({why}).")
         return True
 
     # ---------- a finished trade ----------
@@ -1228,9 +1231,9 @@ class Worker:
                               "win" if pnl >= 0 else "loss", self, side=p["side"], pnl=round(pnl, 2), why=why,
                               act="close")
         day_pnl = self.verdict_pnl()
-        log.info(f"{self.name}: затворена ({why}) {fmt_money(pnl, cur)}"
-                 + (f" (тест, не е в сметката); тестове днес {fmt_money(self.test['pnl'], cur)}" if test else
-                    f"; днес {fmt_money(self.realized, cur)}"))
+        log.info(f"{self.name}: closed ({why}) {fmt_money(pnl, cur)}"
+                 + (f" (test, not in the account); tests today {fmt_money(self.test['pnl'], cur)}" if test else
+                    f"; today {fmt_money(self.realized, cur)}"))
         goal, max_loss = self.goal_and_limit()
         verdict = ss.day_verdict(day_pnl, goal, max_loss)
         if verdict == "goal":
@@ -1302,15 +1305,14 @@ class Worker:
 
 
 # ---------- the 369 robots (24 Dec) ----------
-LEVELS_EN = (("миналата седмица", "last week's"), ("вчера", "yesterday's"), ("Ню Йорк сутрин", "the New York morning"),
-             ("Ню Йорк следобед", "the New York afternoon"), ("Лондон", "the London"), ("Азия", "the Asian"),
-             ("връх", "high"), ("дъно", "low"))
+LEVELS_EN = (("last week", "last week's"), ("yesterday", "yesterday's"), ("New York morning", "the New York morning"),
+             ("New York afternoon", "the New York afternoon"), ("London", "the London"), ("Asia", "the Asian"))
 
 
 def level_en(name):
-    """The detector's (Bulgarian) level name in English, for the city: e.g. "yesterday's low"."""
-    for bg, en in LEVELS_EN:
-        name = name.replace(bg, en)
+    """The detector's level name as part of a sentence, for the city: "yesterday low" -> "yesterday's low"."""
+    for short, words in LEVELS_EN:
+        name = name.replace(short, words)
     return name
 
 
@@ -1438,7 +1440,7 @@ class CityEngine:
         self._alpaca_keys = None
         self._alpaca_check = 0.0
         self.alpaca_state, self.alpaca_key = "no_keys", ""
-        self.alpaca_reason = "няма ключове: опциите работят на сухо (симулация)"
+        self.alpaca_reason = "no keys: the options run dry (simulation)"
         self.alpaca_equity = None
         self._alpaca_bad = None  # the keys Alpaca refused (401)
         self._keyfile_sig, self._keyfile_retry, self._keyfile_note = None, 0.0, ""
@@ -1538,8 +1540,8 @@ class CityEngine:
                 if len(r) >= 15 and r[1] == w.name and r[8] == self._trade_key(item["opened"]) and item.get("csv"):
                     r[10:15] = [str(x) for x in item["csv"]]
             changed += 1
-            log.info(f"{w.name}: сделката от {datetime.fromtimestamp(item['opened']):%H:%M} е върната за ново "
-                     f"преизчисляване ({fmt_money(old)} -> {fmt_money(item['pnl'])}).")
+            log.info(f"{w.name}: the trade from {datetime.fromtimestamp(item['opened']):%H:%M} was put back for a new "
+                     f"recalculation ({fmt_money(old)} -> {fmt_money(item['pnl'])}).")
         if changed and len(rows) > 1:
             tmp = TRADES_FILE + ".tmp"
             try:
@@ -1547,7 +1549,7 @@ class CityEngine:
                     csv.writer(f, delimiter=";").writerows(rows)
                 os.replace(tmp, TRADES_FILE)
             except OSError as e:
-                log.warning(f"city_trades.csv не се върна ({e}).")
+                log.warning(f"city_trades.csv was not restored ({e}).")
         try:
             os.replace(FIX_FILE, FIX_FILE + ".done")
         except OSError:
@@ -1590,18 +1592,18 @@ class CityEngine:
                 self._alpaca = AlpacaClient(*keys) if keys else None
                 self.alpaca_key = mask_key(keys[0]) if keys else ""
                 self.alpaca_state = "checking" if keys else "no_keys"
-                self.alpaca_reason = "" if keys else "няма ключове: опциите работят на сухо (симулация)"
+                self.alpaca_reason = "" if keys else "no keys: the options run dry (simulation)"
                 if keys and not keys[2]:
                     self._alpaca, self.alpaca_state = None, "error"
-                    self.alpaca_reason = "ALPACA_PAPER=false: градът търгува опции само в paper сметка"
+                    self.alpaca_reason = "ALPACA_PAPER=false: the city trades options only in a paper account"
             if keys is None:
-                self.alpaca_reason = self._keyfile_note or "няма ключове: опциите работят на сухо (симулация)"
+                self.alpaca_reason = self._keyfile_note or "no keys: the options run dry (simulation)"
             if self._alpaca is not None:
                 try:
                     acc = self._alpaca.account()
                     self.alpaca_equity = float(acc.get("equity") or 0) or None
                     if acc.get("status") not in (None, "ACTIVE"):
-                        raise HttpError(0, f"сметката в Alpaca е {acc.get('status')}")
+                        raise HttpError(0, f"the Alpaca account is {acc.get('status')}")
                     if self.day_start.get("options") is None and acc.get("last_equity"):
                         self.day_start["options"] = float(acc["last_equity"])
                     self.alpaca_state, self.alpaca_reason = "ok", ""
@@ -1609,8 +1611,8 @@ class CityEngine:
                     self.alpaca_state = "error"
                     if e.code in (401, 403):
                         self._alpaca_bad = self._alpaca_keys
-                    self.alpaca_reason = ("ключовете не се приемат (401)" if e.code in (401, 403)
-                                          else f"Alpaca не отговаря: {e.text}")
+                    self.alpaca_reason = ("the keys are not accepted (401)" if e.code in (401, 403)
+                                          else f"Alpaca is not answering: {e.text}")
                     self._alpaca_check = now + (300 if e.code in (401, 403) else 60)
         return self._alpaca if self.alpaca_state == "ok" else None
 
@@ -1623,7 +1625,7 @@ class CityEngine:
         try:
             files = alpaca_key_files()
         except Exception as e:  # the desktop file is an extra: an error here does not stop the city
-            log.warning(f"Alpaca: файлът с ключове не се прочете ({e}).")
+            log.warning(f"Alpaca: the file with the keys could not be read ({e}).")
             return False
         if not files:
             self._keyfile_note = ""
@@ -1642,8 +1644,8 @@ class CityEngine:
                 return False
             if status == "saved":
                 self._keyfile_note, self._alpaca_bad = "", None
-                log.info(f"Alpaca paper: ключовете от {path} са проверени и записани в .env ({mask_key(info)}). "
-                         "Опциите минават на Alpaca paper. Файлът на работния плот вече не е нужен.")
+                log.info(f"Alpaca paper: the keys from {path} are checked and saved to .env ({mask_key(info)}). "
+                         "The options now go to Alpaca paper. The file on the desktop is no longer needed.")
                 self.event(f"Alpaca paper connected · keys from {os.path.basename(path)} ({mask_key(info)}) · "
                            "the option robots trade on Alpaca now", "info", act="broker")
                 return True
@@ -1664,7 +1666,7 @@ class CityEngine:
         try:
             cached = client.positions()
         except HttpError as e:
-            log.warning(f"Позициите в Alpaca не се прочетоха ({e}).")
+            log.warning(f"The positions in Alpaca could not be read ({e}).")
             return None
         self._positions_cache = (self.now(), cached)
         return cached
@@ -1681,7 +1683,7 @@ class CityEngine:
         self._blocks_noted.add(key)
         simulate = cfg("CITY_ALLOW_SIMULATION", False)
         action = "simulating, no orders" if simulate else "waiting, no simulation or orders"
-        log.warning(f"{w.name}: брокерът не позволява търговия в {w.symbol} ({why}). {action}.")
+        log.warning(f"{w.name}: the broker does not allow trading in {w.symbol} ({why}). {action}.")
         names = " & ".join(x.name for x in self.workers if x.broker == "mt5" and x.symbol == w.symbol)
         self.event(f"{names}: {why} · {action}", "warn", w, act="broker")
         for x in self.workers:
@@ -1690,10 +1692,10 @@ class CityEngine:
 
     def live_reason(self, broker):
         if broker == "mt5":
-            return self.mt5.live_reason() if self.mt5 and self.mt5.login else "няма връзка с MT5"
+            return self.mt5.live_reason() if self.mt5 and self.mt5.login else "no connection to MT5"
         if not cfg("CITY_ALLOW_PAPER_OPTIONS", False):
             return "Alpaca paper is disabled; only MT5 demo orders are enabled"
-        return "" if self.alpaca_state == "ok" else (self.alpaca_reason or "няма ключове за Alpaca")
+        return "" if self.alpaca_state == "ok" else (self.alpaca_reason or "no keys for Alpaca")
 
     def broker_ok(self, broker):
         if broker == "mt5":
@@ -1702,7 +1704,7 @@ class CityEngine:
 
     def broker_reason(self, broker):
         if broker == "mt5":
-            return self.mt5.reason if self.mt5 else "MT5 е изключен"
+            return self.mt5.reason if self.mt5 else "MT5 is off"
         return self.feed.error if self.feed else ""
 
     def currency(self, broker):
@@ -1736,7 +1738,7 @@ class CityEngine:
                 try:
                     bars = self.mt5.bars(w.symbol, min(20000, need)) or bars
                 except Exception as e:
-                    log.warning(f"{w.name}: старите свещи не се прочетоха ({e}).")
+                    log.warning(f"{w.name}: the older bars could not be read ({e}).")
         return bars
 
     def alive_marks(self):
@@ -1778,7 +1780,7 @@ class CityEngine:
             if r == old_row:
                 r[10], r[11], r[12] = self._trade_key(h["t"]), str(round(h["exit"], 5)), str(round(h["pnl"], 2))
                 r[13] = "" if h.get("ret") is None else f"{h['ret'] * 100:.1f}%"
-                r[14] = EXIT_TEXT.get(h["why"], h["why"]) + " (по свещите след прекъсване)"
+                r[14] = EXIT_TEXT.get(h["why"], h["why"]) + " (from the bars after an outage)"
                 break
         else:
             return
@@ -1788,7 +1790,7 @@ class CityEngine:
                 csv.writer(f, delimiter=";").writerows(rows)
             os.replace(tmp, TRADES_FILE)
         except OSError as e:  # open in Excel
-            log.warning(f"city_trades.csv не се поправи ({e}).")
+            log.warning(f"city_trades.csv was not corrected ({e}).")
 
     def repair_gap_trades(self, now):
         """Once after the update: trades closed by the old version at the price when the
@@ -1807,7 +1809,7 @@ class CityEngine:
                 try:
                     res = w.repair_trade(h, now, marks)
                 except Exception as e:
-                    log.warning(f"{w.name}: сделката не се преизчисли ({e}).")
+                    log.warning(f"{w.name}: the trade was not recalculated ({e}).")
                     h["fixed"], res = "error", False
                 pending |= res is None
                 fixed |= bool(res)
@@ -1855,9 +1857,9 @@ class CityEngine:
                     w.symbol, names = None, w.compare
             if w.symbol is None:
                 w.missing = True
-                log.info(f"{w.name}: няма {'/'.join(names)} при този брокер - роботът не се показва.")
+                log.info(f"{w.name}: there is no {'/'.join(names)} at this broker - the robot is not shown.")
             else:
-                log.info(f"{w.name}: търгува {w.symbol}.")
+                log.info(f"{w.name}: trades {w.symbol}.")
         if not self._adopted:
             self._adopted = True
             self.adopt_mt5_positions()
@@ -1888,7 +1890,7 @@ class CityEngine:
             w.pos = {"kind": "mt5", "ticket": p.ticket, "symbol": p.symbol, "side": side, "lot": float(p.volume),
                      "entry": float(p.price_open), "sl": float(p.sl), "tp": float(p.tp), "now": float(p.price_current),
                      "pnl": float(p.profit), "opened": opened, "sess": sess}
-            log.info(f"{w.name}: поемам отворената позиция {p.ticket} ({p.symbol}).")
+            log.info(f"{w.name}: taking over the open position {p.ticket} ({p.symbol}).")
 
     def refresh_equities(self, now, clock):
         if self.feed is None:
@@ -1908,7 +1910,7 @@ class CityEngine:
             self.calendar = client.calendar(day - timedelta(days=3), day + timedelta(days=14))
             self._calendar_day = day
         except HttpError as e:
-            log.warning(f"Календарът на борсата от Alpaca не се прочете ({e}); ползвам правилата на NYSE.")
+            log.warning(f"The exchange calendar from Alpaca could not be read ({e}); using the NYSE rules.")
             self._calendar_day = day
 
     # ---------- the Asian session (gold) ----------
@@ -1974,8 +1976,8 @@ class CityEngine:
         if self.day is not None:
             self.archive_day(self.day)
         same = clock.today.day == day  # with the Asian session the day comes before the day in New York
-        log.info(f"Нов ден на борсата: {day}" + (f" ({clock.today.holiday})" if same and clock.today.holiday else
-                                                   " (ранно затваряне 13:00)" if same and clock.today.early else ""))
+        log.info(f"New day at the exchange: {day}" + (f" ({clock.today.holiday})" if same and clock.today.holiday else
+                                                   " (early close 13:00)" if same and clock.today.early else ""))
         self.day = day
         self.halted = {}
         self.city_pnl_baseline = {}
@@ -2056,9 +2058,10 @@ class CityEngine:
                 else:
                     self.add_day_note(d, minutes=round(lost / 60))
             d += timedelta(days=1)
-        log.warning(f"Компютърът не е работил {span_text(t1 - t0)} ({local_day_hhmm(t0)} -> {local_day_hhmm(t1)})"
-                    + (f"; изпуснати сесии: {', '.join(x.isoformat() for x in missed)}" if missed else "")
-                    + (f"; изпусната търговия {span_text(lost_total)}" if lost_total and not missed else "")
+        log.warning(f"The computer was not running for {span_text(t1 - t0)} ({local_day_hhmm(t0)} -> "
+                    f"{local_day_hhmm(t1)})"
+                    + (f"; missed sessions: {', '.join(x.isoformat() for x in missed)}" if missed else "")
+                    + (f"; missed trading {span_text(lost_total)}" if lost_total and not missed else "")
                     + (f" ({reason})" if reason else "") + ".")
         if t1 - t0 >= 1800 and not quiet:  # 8 Dec: on the phone / Telegram too
             notify(f"The PC was off or asleep for {span_text(t1 - t0)} ({local_day_hhmm(t0)} -> {local_day_hhmm(t1)})"
@@ -2113,14 +2116,14 @@ class CityEngine:
         if p.get("ac") is False:
             if prev.get("ac") is not False:
                 self._power_low = {x for x in (30, 15) if pct is not None and pct <= x}
-                log.warning(f"Лаптопът е на батерия ({pct}%). Включи зарядното: когато батерията свърши, "
-                            "Windows приспива компютъра и роботите спират.")
+                log.warning(f"The laptop is on battery ({pct}%). Plug in the charger: when the battery runs out, "
+                            "Windows puts the computer to sleep and the robots stop.")
                 self.event(f"Laptop unplugged · battery{txt} · plug in the charger, or the robots stop "
                            "when the battery runs out", "warn", act="power")
             for lim in (30, 15):
                 if pct is not None and pct <= lim and lim not in self._power_low:
                     self._power_low.add(lim)
-                    log.warning(f"Батерията е {pct}% - лаптопът скоро ще заспи. Включи зарядното.")
+                    log.warning(f"The battery is at {pct}% - the laptop will soon go to sleep. Plug in the charger.")
                     self.event(f"Battery{txt} · the laptop will sleep soon and the robots will stop · plug in now",
                                "stop", act="power")
             hold = float(cfg("CITY_BATTERY_HOLD_PERCENT", 12) or 0)
@@ -2131,21 +2134,22 @@ class CityEngine:
                 for w in self.workers:
                     if w.pos and w.broker == "options" and w.pos.get("kind") not in SIM_KINDS:
                         w.pos["flatten"] = "battery"
-                log.warning(f"Батерията е {pct}%: опциите се затварят и нови сделки няма до включване на зарядното.")
+                log.warning(f"The battery is at {pct}%: the options are closed and there are no new trades until the "
+                            "charger is plugged in.")
                 self.event(f"Battery{txt}: closing option trades, no new trades until the charger is in", "stop",
                            act="power")
                 notify(f"Battery {pct}%: the laptop will sleep soon. Option trades closed, no new trades until the "
                        "charger is plugged in.")
         elif p.get("ac") is True and prev.get("ac") is False:
-            log.info(f"Зарядното е включено (батерия{txt}).")
+            log.info(f"The charger is plugged in (battery{txt}).")
             self.event(f"Charger plugged in · battery{txt}", "info", act="power")
             if self.battery_hold:
                 self.battery_hold = False
-                log.info("Зарядното е включено: роботите отново отварят сделки.")
+                log.info("The charger is plugged in: the robots open trades again.")
 
     # ---------- trades ----------
     def record_trade(self, w, p, exit_px, pnl, ret, why, now):
-        mode = {"mt5": "демо", "mt5sim": "симулация", "option": "Alpaca paper", "optsim": "симулация"}[p["kind"]]
+        mode = {"mt5": "demo", "mt5sim": "simulation", "option": "Alpaca paper", "optsim": "simulation"}[p["kind"]]
         if w.broker == "options":
             side = "CALL" if p["side"] > 0 else "PUT"
         else:
@@ -2160,7 +2164,7 @@ class CityEngine:
         try:
             self.archive_day(self.day, final=False)
         except OSError as e:
-            log.warning(f"city_days.json не се записа ({e}).")
+            log.warning(f"city_days.json was not written ({e}).")
 
     def flush_trades(self):
         if not self._trade_buffer:
@@ -2211,7 +2215,7 @@ class CityEngine:
                 else:
                     w.think("paused from the phone · no new trades" if w.paused else "back on shift (from the phone)",
                             kind="info")
-                log.info(f"{w.name}: {'на пауза' if w.paused else 'продължава'} (от телефона).")
+                log.info(f"{w.name}: {'paused' if w.paused else 'goes on'} (from the phone).")
         self.apply_sessions(ctl.get("sessions"))
         self.maybe_export_fx(ctl)
         try:  # 10 Dec: the session loss limit without a restart ("session_max_loss": 0 = off; no key: config.py)
@@ -2239,7 +2243,7 @@ class CityEngine:
             self.event(f"City MT5 resume request refused: active account is not the pinned MetaQuotes-Demo account "
                        f"(server={self.mt5.server}, kind={self.mt5.kind}).", "stop", act="resume_refused",
                        broker="mt5", login=self.mt5.login, server=self.mt5.server)
-            log.error("Възобновяването на City MT5 е отказано: активната сметка не е закачената MetaQuotes-Demo.")
+            log.error("Resuming City MT5 was refused: the active account is not the pinned MetaQuotes-Demo.")
             return
         if not self.mt5.ok or self.mt5.balance <= 0:
             return  # waits for a connection to the right demo account; does not use up the request
@@ -2248,7 +2252,7 @@ class CityEngine:
             self._resume_mt5_req, self._pending_resume_mt5 = req, 0.0
             self.event(f"City MT5 resume request refused: {reason}", "stop", act="resume_refused",
                        broker="mt5", login=self.mt5.login, server=self.mt5.server)
-            log.warning(f"Възобновяването на City MT5 е отказано: {reason}.")
+            log.warning(f"Resuming City MT5 was refused: {reason}.")
             return
 
         today, cap = str(self.day), int(cfg("CITY_MAX_RESUMES_PER_DAY", 1) or 0)
@@ -2258,8 +2262,8 @@ class CityEngine:
             self.event(f"City MT5 resume request refused: the daily loss limit was already restarted {used}x today "
                        "(CITY_MAX_RESUMES_PER_DAY). It resets by itself tomorrow.", "stop", act="resume_refused",
                        broker="mt5", login=self.mt5.login, server=self.mt5.server)
-            log.warning(f"Възобновяването на City MT5 е отказано: днес лимитът вече е пускан наново {used} път(и) "
-                        "(CITY_MAX_RESUMES_PER_DAY в config.py).")
+            log.warning(f"Resuming City MT5 was refused: the limit was already restarted {used} time(s) today "
+                        "(CITY_MAX_RESUMES_PER_DAY in config.py).")
             self.dirty = True
             return
         self._resumes = [today, used + 1]
@@ -2282,9 +2286,9 @@ class CityEngine:
                    f"daily limits are 0.5% per robot and 2.0% for City.", "info", act="user_resume",
                    broker="mt5", login=self.mt5.login, server=self.mt5.server, baseline=round(self.mt5.balance, 2),
                    previous_pnl=old_pnl)
-        log.warning(f"City MT5 е възобновен по изрично искане на MetaQuotes-Demo при баланс "
-                    f"{self.mt5.balance:.2f}; предишният резултат {old_pnl:.2f} е запазен, "
-                    "новите лимити 0.5%/робот и 2.0%/City важат от тази отправна точка.")
+        log.warning(f"City MT5 was resumed on an explicit request on MetaQuotes-Demo at a balance of "
+                    f"{self.mt5.balance:.2f}; the previous result {old_pnl:.2f} is kept, "
+                    "the new limits 0.5%/robot and 2.0%/City count from this starting point.")
 
     def apply_sessions(self, over):
         """10 Dec: which sessions each robot trades in, without a restart: city_control.json "sessions":
@@ -2302,7 +2306,7 @@ class CityEngine:
             if want and tuple(want) != w.sessions:
                 w.spec = {**w.spec, "sessions": want}
                 w.think(f"sessions now: {w.sessions_text()}", kind="info")
-                log.info(f"{w.name}: търгува в {w.sessions_text()} (city_control.json).")
+                log.info(f"{w.name}: trades in {w.sessions_text()} (city_control.json).")
 
     def maybe_export_fx(self, ctl):
         """10 Dec: "export_fx": <time> in city_control.json starts export_fx.py once in a background process: 60 days
@@ -2322,7 +2326,7 @@ class CityEngine:
         if done >= req:
             return
         if launch_export_fx():
-            log.info("Износ на цените на валутите и металите (export_fx.py) - пуснат във фонов процес "
+            log.info("Export of the currency and metal prices (export_fx.py) - started in a background process "
                      "(logs/export_fx.log).")
 
     # ---------- the session goal and limit (4 Dec) ----------
@@ -2357,7 +2361,7 @@ class CityEngine:
         there are no new trades until the next session (the open ones stay with their SL/TP)."""
         key, start = self.current_session(now, clock)
         if self.session_lock and self.session_lock[1] != key:
-            log.info(f"Нова сесия ({key}): роботите отново търгуват.")
+            log.info(f"New session ({key}): the robots trade again.")
             self.session_lock = None
         pnl = self.session_pnl(start)
         target = float(cfg("CITY_SESSION_TARGET_USD", 0) or 0)
@@ -2368,8 +2372,8 @@ class CityEngine:
                 max_loss <= 0 or (self.ctl_session_max_loss is not None and pnl > -max_loss)):
             # 10 Dec: the limit is off, or raised above the loss by city_control.json (after a restart
             # the lock comes from city_state.json)
-            log.info(f"Лимитът загуба на сесията вече е {'изключен' if max_loss <= 0 else usd(max_loss)}: "
-                     f"роботите отново търгуват.")
+            log.info(f"The session loss limit is now {'off' if max_loss <= 0 else usd(max_loss)}: "
+                     f"the robots trade again.")
             self.session_lock = None
             self.dirty = True
         self.session_info = {"key": key, "pnl": pnl, "target": target, "max_loss": max_loss,
@@ -2382,12 +2386,13 @@ class CityEngine:
                 if w.pos and w.pos.get("kind") not in SIM_KINDS and w.pos.get("state") != "pending":
                     w.pos["flatten"] = "goal"
             self.event(f"Session goal {usd(pnl)} reached · closing and locking the green", "goal", act="goal")
-            log.info(f"Целта на сесията е стигната ({pnl:.2f} USD): отворените сделки се затварят, нови няма до "
-                     f"следващата сесия.")
+            log.info(f"The session goal is reached ({pnl:.2f} USD): the open trades are being closed, no new "
+                     "ones until "
+                     f"the next session.")
         elif max_loss > 0 and pnl <= -max_loss:
             self.session_lock = ("loss", key)
             self.event(f"Session loss limit {usd(pnl)} · no new trades this session", "stop", act="halt")
-            log.warning(f"Лимитът загуба на сесията ({pnl:.2f} USD): нови сделки няма до следващата сесия.")
+            log.warning(f"The session loss limit ({pnl:.2f} USD): no new trades until the next session.")
         self.session_info["locked"] = self.session_lock[0] if self.session_lock else None
         if self.session_lock:
             self.dirty = True
@@ -2421,7 +2426,7 @@ class CityEngine:
             return
         if now - self._unhealthy_since >= float(cfg("HEALTH_ALERT_MINUTES", 10)) * 60:
             why = ("Algo Trading is off in MT5" if "Algo Trading" in why else
-                   "MT5 is not connected" if "връзка" in why or "MT5" in why else why)
+                   "MT5 is not connected" if "connection" in why or "MT5" in why else why)
             notify(f"MT5 robots can't trade for {span_text(now - self._unhealthy_since)} ({why}). The bot keeps "
                    "restarting MT5 with Algo Trading on; if it keeps going off, check MT5 on the laptop.",
                    dedupe_seconds=3600, key="mt5-cannot-trade")
@@ -2501,7 +2506,7 @@ class CityEngine:
             write_json_atomic(brake_path(), self.brake)
             self._brake_saved = self.now()
         except OSError as e:
-            log.warning(f"brake.json не се записа ({e}).")
+            log.warning(f"brake.json was not written ({e}).")
 
     def brake_tripped(self, broker):
         return bool(self.brake["tripped"].get(broker))
@@ -2547,9 +2552,10 @@ class CityEngine:
             manual = self.manual_positions() if broker == "mt5" else []
             drop = (peak - eq) / peak * 100
             name = "MT5" if broker == "mt5" else "Alpaca"
-            log.warning(f"АВАРИЙНА СПИРАЧКА ({name}): капиталът {eq:,.2f} е {drop:.1f}% под върха {peak:,.2f}. "
-                        f"Всички сделки се затварят (и {closed} на AI бота/Telegram), нови няма до 'Продължи' в телефона."
-                        + (f" Отворени на ръка: {len(manual)} - тях ботът НЕ ги затваря." if manual else ""))
+            log.warning(f"EMERGENCY BRAKE ({name}): the equity {eq:,.2f} is {drop:.1f}% below the peak {peak:,.2f}. "
+                        f"All trades are being closed (and {closed} of the AI bot/Telegram), no new ones until "
+                        "'Continue' on the phone."
+                        + (f" Opened by hand: {len(manual)} - the bot does NOT close those." if manual else ""))
             self.event(f"Drawdown brake ({name}): equity {drop:.1f}% below its peak · everything closed · "
                        "tap Resume on the phone to trade again", "stop", act="halt")
             notify(f"DRAWDOWN BRAKE ({name}): equity {eq:,.0f} is {drop:.1f}% below the peak {peak:,.0f}. All bot trades "
@@ -2576,7 +2582,7 @@ class CityEngine:
                 if res.get("status") == "done":
                     n += 1
                 else:
-                    log.warning(f"Спирачка: позиция {p.ticket} не се затвори ({res.get('text')}).")
+                    log.warning(f"Brake: position {p.ticket} was not closed ({res.get('text')}).")
         return n
 
     def brake_resume(self, ts):
@@ -2587,7 +2593,7 @@ class CityEngine:
                 if key:
                     self.brake["peak"][key] = eq
                 self.brake["tripped"].pop(broker, None)
-                log.info(f"Аварийната спирачка ({broker}) е освободена от телефона: търговията продължава.")
+                log.info(f"The emergency brake ({broker}) was released from the phone: trading goes on.")
                 self.event("Drawdown brake released from the phone · trading again", "info", act="halt")
         self.save_brake()
 
@@ -2618,7 +2624,7 @@ class CityEngine:
                     w.clocked_out = w.clocked_out or "city"
                 self.event(f"City ({'MT5' if broker == 'mt5' else 'options'}) stopped for the day: "
                            f"{usd(total, self.currency(broker))}", "stop", act="halt")
-                log.warning(f"Лимит загуба на града ({broker}): {total:.2f} - всички роботи спират до утре.")
+                log.warning(f"The city's loss limit ({broker}): {total:.2f} - all robots stop until tomorrow.")
 
     # ---------- one cycle ----------
     def step(self):
@@ -2631,7 +2637,7 @@ class CityEngine:
         try:
             self.news.refresh(now)  # 8 Dec: the news calendar (on a background thread)
         except Exception as e:
-            log.exception(f"Календарът с новините: {e}")
+            log.exception(f"The news calendar: {e}")
         try:
             self.refresh_mt5(now, clock)
         except Exception as e:  # MT5 is secondary for the options: they go on
@@ -2639,11 +2645,11 @@ class CityEngine:
         try:
             self.apply_city_resume()
         except Exception as e:
-            log.exception(f"Възобновяването на City MT5: {e}")
+            log.exception(f"Resuming City MT5: {e}")
         try:
             self.refresh_equities(now, clock)
         except Exception as e:
-            log.exception(f"Свещите за акциите: {e}")
+            log.exception(f"The bars for the stocks: {e}")
         self.repair_gap_trades(now)
         if self._repair_done:  # the day changes after the repair (otherwise the old day's trades disappear)
             self.roll_day(clock)
@@ -2663,12 +2669,12 @@ class CityEngine:
         try:
             self.brake_guard(now)
         except Exception as e:  # the brake must not stop trading with an error
-            log.exception(f"Аварийната спирачка: {e}")
+            log.exception(f"The emergency brake: {e}")
         try:
             self.health_check(now, clock)
             self.reporter.tick(now)
         except Exception as e:
-            log.exception(f"Отчетите: {e}")
+            log.exception(f"The reports: {e}")
         if self.dirty:
             self.save_state()
         self.flush_trades()
@@ -2802,25 +2808,25 @@ class CityEngine:
     # ---------- work ----------
     def run(self, parent_pid=None):
         from trading_core import pid_alive, stop_requested
-        log.info(f"Градът тръгна: {len(self.workers)} робота "
-                 f"({', '.join(w.name for w in self.workers)}). Спиране: файл STOP или затваряне на AI бота.")
+        log.info(f"The city started: {len(self.workers)} robots "
+                 f"({', '.join(w.name for w in self.workers)}). To stop it: a STOP file or closing the AI bot.")
         next_parent = 0.0
         clock = None
         try:
             while True:
                 if stop_requested():
-                    log.info("Намерен файл STOP - градът спира. Отворените позиции остават със своите SL/TP.")
+                    log.info("Found a STOP file - the city is stopping. The open positions stay with their SL/TP.")
                     break
                 if parent_pid and time.monotonic() >= next_parent:
                     next_parent = time.monotonic() + 10
                     if not pid_alive(parent_pid):
-                        log.info("AI ботът (sync_bot) вече не работи - градът спира.")
+                        log.info("The AI bot (sync_bot) is no longer running - the city is stopping.")
                         break
                 t0 = time.monotonic()
                 clock = self.step()
                 time.sleep(max(0.5, cfg("CITY_LOOP_SECONDS", 5) - (time.monotonic() - t0)))
         except KeyboardInterrupt:
-            log.info("Градът спира (Ctrl+C).")
+            log.info("The city is stopping (Ctrl+C).")
         finally:
             self.save_state()
             self.flush_trades()
@@ -2853,22 +2859,22 @@ def mt5_account_spec():
         if acc is not None:
             return acc.as_dict()
     except Exception as e:
-        log.warning(f"accounts.toml не се прочете ({e}) - градът ползва отворения MT5.")
+        log.warning(f"accounts.toml could not be read ({e}) - the city uses the open MT5.")
     return {"terminal": os.getenv("MT5_PATH") or None, "mode": "dry_run" if config.DRY_RUN else "live"}
 
 
 def main(argv=None):
-    parser = argparse.ArgumentParser(description="Градът: роботи-скалпери в сесията на американската борса")
-    parser.add_argument("--parent", type=int, default=None, help="PID на sync_bot (градът спира с него)")
-    parser.add_argument("--once", action="store_true", help="един цикъл и край (проверка)")
+    parser = argparse.ArgumentParser(description="The city: scalper robots in the session of the US stock exchange")
+    parser.add_argument("--parent", type=int, default=None, help="PID of sync_bot (the city stops together with it)")
+    parser.add_argument("--once", action="store_true", help="one cycle and exit (a check)")
     args = parser.parse_args(argv)
     setup_logging(console=not args.parent)
     if not cfg("CITY_ENABLED", True):
-        log.info("Градът е изключен (CITY_ENABLED = False в config.py).")
+        log.info("The city is off (CITY_ENABLED = False in config.py).")
         return 0
     from trading_core import acquire_instance_lock, release_instance_lock, remove_pid, write_pid
     if not acquire_instance_lock(wait=30.0, name=INSTANCE_LOCK):
-        log.info("Градът вече работи (друг city_bot.py) - втори не пускам.")
+        log.info("The city is already running (another city_bot.py) - not starting a second one.")
         return 3
     write_pid("city_bot")
     try:

@@ -165,26 +165,27 @@ def apply_view(data_dir, rep) -> bool:
     terminal = os.path.join(data_dir, "config", "terminal.ini")
     text, enc = _read(common)
     if text is None:
-        rep.bad(f"няма {common}: изгледът не е сменен.")
+        rep.bad(f"there is no {common}: the view was not changed.")
         return False
     new, changed = set_key(text, "Charts", "ProfileLast", PROFILE)
     if changed:
         _write(common, new, enc)
-    rep.say(f'Профил: "{PROFILE}" (твоите графики).')
+    rep.say(f'Profile: "{PROFILE}" (your charts).')
     text, enc = _read(terminal)
     if text is None:
-        rep.say("Няма config/terminal.ini: панелите остават, както са (MT5 ще го създаде).")
+        rep.say("There is no config/terminal.ini: the panels stay as they are (MT5 will create it).")
     else:
         new, shown = show_panes(text)
         new, tabs_changed = first_tabs(new)
         if shown or tabs_changed:
             _write(terminal, new, enc)
-        rep.say("Панели: " + ", ".join(PANES.values()) + (" (бяха скрити)." if shown else " (вече бяха видими)."))
-        rep.say("Раздели: Market Watch на Symbols, Navigator на Common, Toolbox на Trade (сделките).")
+        rep.say("Panels: " + ", ".join(PANES.values()) + (" (they were hidden)." if shown else " (they were already "
+                                                                                               "visible)."))
+        rep.say("Tabs: Market Watch on Symbols, Navigator on Common, Toolbox on Trade (the trades).")
     res = front_chart(os.path.join(data_dir, "MQL5", "Profiles", "Charts", PROFILE))
-    rep.say({"moved": f"Графиката на {FRONT_SYMBOL} е отпред.",
-             "already": f"Графиката на {FRONT_SYMBOL} вече беше отпред.",
-             "missing": f"В профила няма графика на {FRONT_SYMBOL}: остава, както е."}[res])
+    rep.say({"moved": f"The {FRONT_SYMBOL} chart is in front.",
+             "already": f"The {FRONT_SYMBOL} chart was already in front.",
+             "missing": f"There is no {FRONT_SYMBOL} chart in the profile: it stays as it is."}[res])
     return True
 
 
@@ -205,11 +206,11 @@ def restore(rep, state=None, stop=None, close=None, start=None) -> int:
     start = start or (lambda r: install_bot.start_bot(r, {"start": install_bot.START_CMD}))
     exe, data_dir = find_terminal(state)
     if not exe:
-        rep.bad("не знам кой MT5 е на демо сметката (logs/mt5_terminals.json): нищо не е сменено.")
+        rep.bad("I do not know which MT5 is on the demo account (logs/mt5_terminals.json): nothing was changed.")
         return 1
     profile_dir = os.path.join(data_dir, "MQL5", "Profiles", "Charts", PROFILE)
     if not os.path.isfile(os.path.join(profile_dir, "order.wnd")):
-        rep.bad(f'няма профил "{PROFILE}" в {profile_dir}: нищо не е сменено.')
+        rep.bad(f'there is no profile "{PROFILE}" in {profile_dir}: nothing was changed.')
         return 1
     rep.say(f"MT5: {exe}")
     if not stop(rep):
@@ -221,23 +222,23 @@ def restore(rep, state=None, stop=None, close=None, start=None) -> int:
             ok = apply_view(data_dir, rep)
         except OSError as e:
             ok = False
-            rep.bad(f"настройките на MT5 не се записаха ({e}): изгледът остава стария.")
+            rep.bad(f"the MT5 settings were not written ({e}): the view stays the old one.")
         if ma.last_seen(exe).get("kind") == "demo":
             ma.enable_algo_on_start(exe, known=data_dir)  # and Algo Trading on (demo)
     else:
-        rep.bad(f"MT5 не се затвори за {ma.CLOSE_WAIT_SECONDS} s: изгледът не е сменен.")
+        rep.bad(f"MT5 did not close within {ma.CLOSE_WAIT_SECONDS} s: the view was not changed.")
     if not start(rep):
-        rep.bad('ботът не тръгна. Пусни го с "AI Forest - старт" на работния плот.')
+        rep.bad('the bot did not start. Start it with "AI Forest - start" on the desktop.')
         return 1
-    rep.say("Готово: ботът работи и MT5 е отворен с първоначалния изглед." if ok else
-            "Ботът работи отново, но изгледът на MT5 е стария.")
+    rep.say("Done: the bot is running and MT5 is open with the original view." if ok else
+            "The bot is running again, but the MT5 view is the old one.")
     return 0 if ok else 1
 
 
 def main() -> int:
     rep = Report()
     if os.name != "nt":
-        rep.bad("mt5_view.py е само за Windows.")
+        rep.bad("mt5_view.py is only for Windows.")
         return 2
     try:
         return restore(rep)

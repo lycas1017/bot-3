@@ -576,7 +576,7 @@ class CityDay(unittest.TestCase):
         rows = list(csv.reader(open(city_bot.TRADES_FILE, encoding="utf-8-sig"), delimiter=";"))
         self.assertEqual(len(rows), 2)
         self.assertAlmostEqual(float(rows[1][12]), h["pnl"], places=2)
-        self.assertIn("след прекъсване", rows[1][14])
+        self.assertIn("after an outage", rows[1][14])
         days = json.load(open(city_bot.DAYS_FILE, encoding="utf-8"))["days"]
         self.assertAlmostEqual(days[-1]["workers"]["gold-vwap"]["pnl"], h["pnl"], places=2)
         # the second time it is not touched
@@ -589,13 +589,13 @@ class CityDay(unittest.TestCase):
         with open(city_bot.FIX_FILE, "w", encoding="utf-8") as f:
             json.dump({"version": 1, "trades": [{"worker": "gold-vwap", "opened": t_open, "t": t_book, "exit": bogus_exit,
                                                  "pnl": bogus, "why": "sl", "ret": None, "clocked_out": None,
-                                                 "csv": [key, bogus_exit, bogus, "", "стоп (SL)"]}]}, f)
+                                                 "csv": [key, bogus_exit, bogus, "", "stop (SL)"]}]}, f)
         eng4 = self.engine()
         w4 = next(x for x in eng4.workers if x.name == "GOLD VWAP")
         self.assertNotIn("fixed", w4.history[0])
         self.assertAlmostEqual(w4.realized, bogus)
         rows = list(csv.reader(open(city_bot.TRADES_FILE, encoding="utf-8-sig"), delimiter=";"))
-        self.assertEqual((rows[1][10], rows[1][14]), (key, "стоп (SL)"))
+        self.assertEqual((rows[1][10], rows[1][14]), (key, "stop (SL)"))
         self.assertTrue(os.path.exists(city_bot.FIX_FILE + ".done") and not os.path.exists(city_bot.FIX_FILE))
         eng4.step()
         self.assertIs(w4.history[0].get("fixed"), True)
@@ -807,7 +807,7 @@ class CityDay(unittest.TestCase):
         desk = scalp_brokers.Mt5Desk({"mode": "live"}, now_fn=lambda: CLOCK[0])
         fake.ACCOUNT.trade_mode = fake.ACCOUNT_TRADE_MODE_CONTEST
         self.assertFalse(desk.refresh())
-        self.assertIn("само на демо", desk.reason)
+        self.assertIn("only in a demo", desk.reason)
         result = desk.open("XAUUSD", 1, 0.1, 10.0, 20.0, config.CITY_MAGICS[0], "test")
         self.assertEqual(result["status"], "rejected")
         self.assertEqual(fake.SENT, [])
@@ -850,7 +850,7 @@ class CityDay(unittest.TestCase):
         desk.running_fn = lambda path: running
         CLOCK[0] = SESSION.open_ts + 3600
         self.assertFalse(desk.refresh())
-        self.assertIn("чакам AI бота", desk.reason)
+        self.assertIn("waiting for the AI bot", desk.reason)
         self.assertFalse(desk.attached)           # does not start MT5 by itself
         CLOCK[0] += 30
         running.append(4321)                      # the AI bot started it
@@ -876,7 +876,7 @@ class CityDay(unittest.TestCase):
         with mock.patch.object(fake, "terminal_info", return_value=None):  # the AI bot closes MT5
             self.assertFalse(desk.refresh())
         self.assertFalse(desk.attached)
-        self.assertIn("рестартира", desk.reason)  # the old process is still in the list, but the city does not connect
+        self.assertIn("restarting", desk.reason)  # the old process is still in the list, but the city does not connect
         CLOCK[0] += 10
         self.assertFalse(desk.refresh())
         self.assertFalse(desk.attached)
@@ -1132,12 +1132,12 @@ class CityDay(unittest.TestCase):
     def test_bad_or_live_keys_in_desktop_file(self):
         path = os.path.join(self.desk, "Alpaca keys.txt")
         with open(path, "w", encoding="utf-16") as f:  # Notepad can write UTF-16 too
-            f.write(f"Ключ: {KEY_ID}\nТайна: {'x' * 40}\n")
+            f.write(f"\u041a\u043b\u044e\u0447: {KEY_ID}\n\u0422\u0430\u0439\u043d\u0430: {'x' * 40}\n")
         CLOCK[0] = SESSION.open_ts - 1800
         eng = self.engine()
         eng.alpaca_client()
         self.assertEqual(eng.alpaca_state, "no_keys")
-        self.assertIn("не прие", eng.alpaca_reason)
+        self.assertIn("did not accept", eng.alpaca_reason)
         self.assertFalse(os.path.exists(config.ENV_FILE))
         n = self.account_calls()
         self.assertEqual(n, 1)
@@ -1151,7 +1151,7 @@ class CityDay(unittest.TestCase):
         CLOCK[0] += 61
         eng.alpaca_client()
         self.assertEqual(self.account_calls(), n)
-        self.assertIn("истински пари", eng.alpaca_reason)
+        self.assertIn("real money", eng.alpaca_reason)
         # the person fixes the file: at the next check the keys are in
         with open(path, "w", encoding="utf-8") as f:
             f.write(f'{{"key": "{KEY_ID}", "secret": "{SECRET}"}}')

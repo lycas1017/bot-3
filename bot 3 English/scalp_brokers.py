@@ -88,7 +88,7 @@ def mask_key(k):
     return f"{k[:4]}...{k[-4:]}" if k and len(k) > 8 else "?"
 
 
-def save_alpaca_keys(key_id, secret, path=None, source="телефона"):
+def save_alpaca_keys(key_id, secret, path=None, source="the phone"):
     """Saves the keys to .env (the other lines stay). Paper only: no real money."""
     path = path or config.ENV_FILE
     try:
@@ -97,7 +97,7 @@ def save_alpaca_keys(key_id, secret, path=None, source="телефона"):
     except OSError:
         lines = []
     keep = [ln for ln in lines if not re.match(r"\s*#?\s*ALPACA_(API_KEY_ID|API_SECRET_KEY|PAPER)\s*=", ln)]
-    keep += ["", f"# Alpaca (опции в града): записано от {source}",
+    keep += ["", f"# Alpaca (options in the city): saved from {source}",
              f"ALPACA_API_KEY_ID={key_id}", f"ALPACA_API_SECRET_KEY={secret}", "ALPACA_PAPER=true"]
     tmp = path + ".tmp"
     with open(tmp, "w", encoding="utf-8") as f:
@@ -225,13 +225,13 @@ def import_alpaca_key_file(path, current=None, check=None):
     try:
         pairs, other = parse_alpaca_keys(read_text_file(path))
     except OSError as e:
-        return "error", f"файлът {name} не се чете ({e})"
+        return "error", f"the file {name} cannot be read ({e})"
     if not pairs:
         if other:
-            return "live", (f"във файла {name} има ключове за истински пари ({'/'.join(sorted(other))}...): градът "
-                            "търгува опции само в Paper Trading. Създай ключове там (започват с PK).")
-        return "no_keys", (f"във файла {name} не намирам ключове за Alpaca (Key ID започва с PK, "
-                           "Secret е дълъг около 40 знака)")
+            return "live", (f"the file {name} has keys for real money ({'/'.join(sorted(other))}...): the city "
+                            "trades options only in Paper Trading. Create keys there (they start with PK).")
+        return "no_keys", (f"cannot find keys for Alpaca in the file {name} (the Key ID starts with PK, "
+                           "the Secret is about 40 characters long)")
     if current and tuple(current) in pairs:
         return "same", current[0]
     check = check or (lambda k, s: AlpacaClient(k, s, paper=True).account())
@@ -241,11 +241,11 @@ def import_alpaca_key_file(path, current=None, check=None):
         except HttpError as e:
             if e.code in (401, 403):
                 continue
-            return "error", f"Alpaca не отговаря ({e.text}); ще опитам пак след 5 минути"
+            return "error", f"Alpaca is not answering ({e.text}); I will try again in 5 minutes"
         save_alpaca_keys(kid, sec, source=path)
         return "saved", kid
-    return "rejected", (f"Alpaca не прие ключовете от {name} (401): трябват ключове от Paper Trading, "
-                        "копирани целите (Key и Secret)")
+    return "rejected", (f"Alpaca did not accept the keys from {name} (401): keys from Paper Trading are needed, "
+                        "copied whole (Key and Secret)")
 
 
 class AlpacaClient:
@@ -418,11 +418,11 @@ class EquityFeed:
             self.error = ""
             return True
         except HttpError as e:
-            self.error = f"{self.source or 'данни'}: {e}"
+            self.error = f"{self.source or 'data'}: {e}"
             self._next = now + (90 if e.code == 429 else 45)
             if str(e) != self._logged[0] or now - self._logged[1] > 600:  # the same error: once every 10 min
                 self._logged = (str(e), now)
-                log.warning(f"Свещите за {', '.join(self.symbols)} не се обновиха ({e}).")
+                log.warning(f"The bars for {', '.join(self.symbols)} were not updated ({e}).")
             return False
 
 
@@ -435,7 +435,7 @@ class Mt5Desk:
         self.spec = spec or {}
         self.now = now_fn
         self.attached = False
-        self.ok, self.reason = False, "няма връзка с MT5"
+        self.ok, self.reason = False, "no connection to MT5"
         self.login = self.server = self.kind = self.currency = None
         self.balance = self.equity = 0.0
         self.hedging = True
@@ -485,7 +485,7 @@ class Mt5Desk:
             # 15 more min). After losing the connection the city waits CITY_MT5_REATTACH_SECONDS before connecting.
             hold = float(getattr(config, "CITY_MT5_REATTACH_SECONDS", 30))
             if self._detached_at is not None and self.now() - self._detached_at < hold:
-                self.ok, self.reason = False, "MT5 се рестартира: изчаквам"
+                self.ok, self.reason = False, "MT5 is restarting: waiting"
                 return False
             # 3 Dec: as soon as the AI bot closed MT5 for a restart, the city started it by itself, and then the AI
             # bot did too ("terminal process already started", two MT5 at once, "did not close within 60 s").
@@ -495,7 +495,7 @@ class Mt5Desk:
                 self._closed_since = (self._closed_since if self._closed_since is not None else
                                       self._detached_at if self._detached_at is not None else now)
                 if now - self._closed_since < float(getattr(config, "CITY_MT5_WAIT_SECONDS", 90)):
-                    self.ok, self.reason = False, "MT5 е затворен: чакам AI бота да го пусне отново"
+                    self.ok, self.reason = False, "MT5 is closed: waiting for the AI bot to start it again"
                     return False
             else:
                 self._closed_since = None
@@ -503,12 +503,12 @@ class Mt5Desk:
             try:
                 connect(path=self.spec.get("terminal"), portable=self.spec.get("portable", False))
             except Exception as e:
-                self.ok, self.reason = False, f"няма връзка с MT5 ({str(e).splitlines()[0][:120]})"
+                self.ok, self.reason = False, f"no connection to MT5 ({str(e).splitlines()[0][:120]})"
                 return False
             self.attached, self._detached_at = True, None
         term, info = mt5.terminal_info(), mt5.account_info()
         if term is None or not term.connected or info is None:
-            self.ok, self.reason = False, "MT5 няма връзка със сървъра на брокера"
+            self.ok, self.reason = False, "MT5 has no connection to the broker's server"
             return False
         from data_utils import account_kind
         if (info.login, info.server) != (self.login, self.server):
@@ -519,11 +519,12 @@ class Mt5Desk:
         self.trade_allowed = bool(term.trade_allowed)
         pin_login, pin_server = self.spec.get("login"), self.spec.get("server")
         if (pin_login and int(pin_login) != info.login) or (pin_server and pin_server != info.server):
-            self.ok, self.reason = False, f"MT5 е на сметка {info.login}, а градът е закачен за {pin_login or pin_server}"
+            self.ok, self.reason = False, (f"MT5 is on account {info.login}, and the city is pinned to "
+                                           f"{pin_login or pin_server}")
             return False
         if self.kind != "demo":
-            kind = {"real": "реална", "contest": "състезателна"}.get(self.kind, "непозната")
-            self.ok, self.reason = False, f"Градът изпраща поръчки само на демо сметка (сега: {kind})"
+            kind = {"real": "real", "contest": "contest"}.get(self.kind, "unknown")
+            self.ok, self.reason = False, f"The city sends orders only in a demo account (now: {kind})"
             return False
         self.ok, self.reason = True, ""
         return True
@@ -585,16 +586,16 @@ class Mt5Desk:
     def live_reason(self):
         """'' = can send orders; otherwise why it only simulates."""
         if self.spec.get("mode") != "live" or config.DRY_RUN:
-            return "сметката е в DRY RUN (accounts.toml) - роботите само симулират"
+            return "the account is in DRY RUN (accounts.toml) - the robots only simulate"
         if self.kind != "demo":
-            return "градът изпраща поръчки само към демо сметка"
+            return "the city sends orders only to a demo account"
         if not self.hedging:
-            return "сметката е netting (една позиция на символ) - роботите само симулират"
+            return "the account is netting (one position per symbol) - the robots only simulate"
         if not self.trade_allowed:
             if self.kind == "demo" and getattr(config, "MT5_AUTO_ALGO", True) and getattr(config, "MT5_KEEP_ALGO_ON", True):
-                return ("бутонът Algo Trading в MT5 е изключен - роботите симулират, докато ботът не го включи "
-                        "отново (ако си на компютъра и бутонът е червен: един клик)")
-            return "бутонът Algo Trading в MT5 е изключен - роботите симулират, докато не го включиш"
+                return ("the Algo Trading button in MT5 is off - the robots simulate until the bot turns it on "
+                        "again (if you are at the computer and the button is red: one click)")
+            return "the Algo Trading button in MT5 is off - the robots simulate until you turn it on"
         return ""
 
     # ---------- symbols ----------
@@ -753,7 +754,7 @@ class Mt5Desk:
 
     def open(self, symbol, side, lot, sl_dist, tp_dist, magic, comment):
         if not self._active_demo():
-            return {"status": "rejected", "text": "Градът изпраща поръчки само към активната демо сметка"}
+            return {"status": "rejected", "text": "The city sends orders only to the active demo account"}
         from trading_core import send_order
         return send_order(symbol, side, lot, sl_dist, tp_dist, dry_run=False, deviation=config.DEVIATION_POINTS,
                           magic=magic, comment=comment[:31], log=log,
@@ -762,24 +763,24 @@ class Mt5Desk:
     def close(self, pos, comment):
         """Closes a position at the market price. {'status': 'done'|'error', 'price', 'text'}."""
         if not self._active_demo():
-            return {"status": "error", "text": "Градът затваря позиции само на активната демо сметка"}
+            return {"status": "error", "text": "The city closes positions only in the active demo account"}
         mt5 = self._mt5()
         from trading_core import pick_filling_mode
         info, tick = mt5.symbol_info(pos.symbol), mt5.symbol_info_tick(pos.symbol)
         if info is None or tick is None:
-            return {"status": "error", "text": f"няма цена за {pos.symbol}"}
+            return {"status": "error", "text": f"no price for {pos.symbol}"}
         buy = pos.type == mt5.POSITION_TYPE_BUY
         req = {"action": mt5.TRADE_ACTION_DEAL, "symbol": pos.symbol, "volume": float(pos.volume),
                "type": mt5.ORDER_TYPE_SELL if buy else mt5.ORDER_TYPE_BUY, "position": pos.ticket,
                "price": tick.bid if buy else tick.ask, "deviation": config.DEVIATION_POINTS, "magic": pos.magic,
                "comment": comment[:31], "type_time": mt5.ORDER_TIME_GTC, "type_filling": pick_filling_mode(info)}
         if not self._active_demo():
-            return {"status": "error", "text": "активната MT5 сметка се смени; отказах затварянето"}
+            return {"status": "error", "text": "the active MT5 account changed; the closing was refused"}
         res = mt5.order_send(req)
         if res is None or res.retcode not in (mt5.TRADE_RETCODE_DONE, mt5.TRADE_RETCODE_DONE_PARTIAL):
             code = getattr(res, "retcode", None)
-            return {"status": "error", "text": f"затварянето се провали ({code}: {getattr(res, 'comment', '')})"}
-        return {"status": "done", "price": float(res.price or req["price"]), "text": "затворена"}
+            return {"status": "error", "text": f"the closing failed ({code}: {getattr(res, 'comment', '')})"}
+        return {"status": "done", "price": float(res.price or req["price"]), "text": "closed"}
 
     def closed_trades(self, magic, since_ts):
         """The robot's closed trades since since_ts (UTC): [{position, time, profit, price, reason}]."""

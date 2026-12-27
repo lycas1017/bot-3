@@ -21,17 +21,17 @@ def anything_running() -> bool:
 
 def main() -> int:
     if not anything_running():
-        print("Ботът не работи в момента. Няма какво да спирам.")
+        print("The bot is not running at the moment. There is nothing to stop.")
         return 0
     open(config.STOP_FILE, "w").close()
-    print("Помолих бота да спре (файл STOP). Чакам да приключи...")
+    print("Asked the bot to stop (the STOP file). Waiting for it to finish...")
     deadline = time.monotonic() + WAIT_SECONDS
     while time.monotonic() < deadline:
         if not anything_running():
-            print("Ботът спря. Отворените позиции остават.")
+            print("The bot stopped. The open positions stay.")
             return 0
         time.sleep(1)
-    print(f'Ботът още не е спрял след {WAIT_SECONDS} секунди. Затвори прозореца му "AI Forest bot" ръчно.')
+    print(f'The bot has not stopped after {WAIT_SECONDS} seconds. Close its window "AI Forest bot" by hand.')
     return 1
 
 

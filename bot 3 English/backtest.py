@@ -163,32 +163,34 @@ def summarize(initial_balance, final_balance, equity_curve, trades, stats):
     profit_factor = sum(wins) / gross_loss if gross_loss > 0 else float("inf") if wins else 0.0
 
     print("=" * 46)
-    print(f"Начален баланс:      {initial_balance:.2f}")
-    print(f"Краен баланс:        {final_balance:.2f}")
-    print(f"Доходност:           {(final_balance / initial_balance - 1) * 100:.2f}%")
-    print(f"Брой сделки:         {len(trades)}")
+    print(f"Starting balance:    {initial_balance:.2f}")
+    print(f"Final balance:       {final_balance:.2f}")
+    print(f"Return:              {(final_balance / initial_balance - 1) * 100:.2f}%")
+    print(f"Number of trades:    {len(trades)}")
     print(f"Win rate:            {win_rate:.1f}%")
-    print(f"Profit factor:       {profit_factor:.2f}   (над 1 = печеливша)")
-    print(f"Макс. просадка:      {max_dd:.2f}%")
+    print(f"Profit factor:       {profit_factor:.2f}   (above 1 = profitable)")
+    print(f"Max. drawdown:       {max_dd:.2f}%")
     print("=" * 46)
-    print(f"Сигнали с увереност над PROB_THRESHOLD={config.PROB_THRESHOLD}: {stats['signals']} "
-          f"(най-високата увереност за BUY/SELL в периода: {stats['max_conf']:.2f})")
+    print(f"Signals with confidence above PROB_THRESHOLD={config.PROB_THRESHOLD}: {stats['signals']} "
+          f"(the highest confidence for BUY/SELL in the period: {stats['max_conf']:.2f})")
     if stats["signals"] == 0:
-        print("⚠️  Моделът нито веднъж не стига прага, затова няма сделки. С тези данни и "
-              "настройки той няма достатъчно уверени сигнали (виж README).")
+        print("⚠️  The model never reaches the threshold, so there are no trades. With this data and "
+              "these settings it has no signals that are confident enough (see README).")
     if stats["skipped_min_lot"]:
-        print(f"⚠️  {stats['skipped_min_lot']} сигнала пропуснати: дори мин. лот {MIN_LOT} би рискувал над "
-              f"{config.RISK_PERCENT}% от баланса. Нужен е баланс ~{np.median(stats['needed_balance']):.0f}+.")
+        print(f"⚠️  {stats['skipped_min_lot']} signals skipped: even the min. lot {MIN_LOT} would risk more than "
+              f"{config.RISK_PERCENT}% of the balance. A balance of ~{np.median(stats['needed_balance']):.0f}+ "
+              "is needed.")
     if stats["skipped_stale"]:
-        print(f"{stats['skipped_stale']} сигнала пропуснати: идват точно преди затворен пазар (уикенд/празник).")
+        print(f"{stats['skipped_stale']} signals skipped: they come right before a closed market (weekend/holiday).")
     if 0 < len(trades) < 30:
-        print("⚠️  Малко на брой сделки за статистическа значимост - увеличи TRAIN_BARS или периода.")
+        print("⚠️  Too few trades for statistical significance - increase TRAIN_BARS or the period.")
 
 
 def main():
-    parser = argparse.ArgumentParser(description="Бектест на модела върху невиждани от него данни")
-    parser.add_argument("--balance", type=float, default=INITIAL_BALANCE, help="начален баланс (по подразбиране %(default).0f)")
-    parser.add_argument("--spread", type=float, default=SPREAD_PRICE, help="спред в цена (по подразбиране %(default).2f)")
+    parser = argparse.ArgumentParser(description="Backtest of the model on data it has not seen")
+    parser.add_argument("--balance", type=float, default=INITIAL_BALANCE, help="starting balance (default "
+                                                                               "%(default).0f)")
+    parser.add_argument("--spread", type=float, default=SPREAD_PRICE, help="spread in price (default %(default).2f)")
     args = parser.parse_args()
 
     bundle = load_model_bundle()
@@ -206,25 +208,25 @@ def main():
     if test_start is not None:
         test_df = df[df.index >= test_start]  # only data the model has not seen
     else:
-        print("⚠️  model.pkl е от стара версия - пусни отново train_model.py за точно разделяне на данните.")
+        print("⚠️  model.pkl is from an old version - run train_model.py again for an exact split of the data.")
         test_df = df.iloc[int(len(df) * config.TRAIN_TEST_SPLIT):]
     if len(test_df) < 50:
-        raise SystemExit("Твърде малко невиждани свещи за бектест - пусни train_model.py отново или увеличи TRAIN_BARS.")
-    print(f"Бектествам върху {len(test_df)} свещи ({test_df.index[0]} -> {test_df.index[-1]}), "
-          f"баланс {args.balance:.0f}, спред {args.spread}")
+        raise SystemExit("Too few unseen bars for a backtest - run train_model.py again or increase TRAIN_BARS.")
+    print(f"Backtesting on {len(test_df)} bars ({test_df.index[0]} -> {test_df.index[-1]}), "
+          f"balance {args.balance:.0f}, spread {args.spread}")
 
     final_balance, equity_curve, trades, stats = run_backtest(test_df, model, scaler, args.balance, args.spread)
     summarize(args.balance, final_balance, equity_curve, trades, stats)
 
     plt.figure(figsize=(10, 5))
     plt.plot(equity_curve)
-    plt.title(f"Крива на equity - {config.SYMBOL} ({test_df.index[0]:%Y-%m-%d} -> {test_df.index[-1]:%Y-%m-%d})")
-    plt.xlabel("Свещ")
+    plt.title(f"Equity curve - {config.SYMBOL} ({test_df.index[0]:%Y-%m-%d} -> {test_df.index[-1]:%Y-%m-%d})")
+    plt.xlabel("Bar")
     plt.ylabel("Equity")
     plt.grid(alpha=0.3)
     plt.tight_layout()
     plt.savefig(EQUITY_PNG, dpi=120)
-    print(f"Графика: {EQUITY_PNG}")
+    print(f"Chart: {EQUITY_PNG}")
 
 
 if __name__ == "__main__":

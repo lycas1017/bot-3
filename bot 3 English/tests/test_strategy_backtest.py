@@ -90,21 +90,21 @@ class FillTests(unittest.TestCase):
 class RuleTests(unittest.TestCase):
     def test_one_position_at_a_time(self):
         res = simulate(market([FLAT] * 30), [Entry(T0, 1, risk=5, reward=5), Entry(T0 + 120, 1, risk=5, reward=5)], FREE)
-        self.assertEqual((len(res.trades), res.skipped["отворена позиция"]), (1, 1))
+        self.assertEqual((len(res.trades), res.skipped["open position"]), (1, 1))
 
     def test_price_that_moved_away_is_not_chased(self):
         res = simulate(market([FLAT] * 3), [Entry(T0, 1, risk=1, reward=2, anchor=98.0, max_deviation=0.5)], FREE)
-        self.assertEqual(res.skipped["цената се е отдалечила"], 1)
+        self.assertEqual(res.skipped["the price has moved away"], 1)
 
     def test_late_signal_is_dropped(self):
         res = simulate(market([FLAT] * 3), [Entry(T0 - 3600, 1, risk=1, reward=2)], FREE)
-        self.assertEqual(res.skipped["закъснял сигнал"], 1)
+        self.assertEqual(res.skipped["late signal"], 1)
 
     def test_cost_share_and_minimum_stop(self):
         res = simulate(market([FLAT] * 3, spread=0.5), [Entry(T0, 1, risk=1, reward=2)], replace(FREE, max_cost_share=0.1))
-        self.assertEqual(res.skipped["разходът е голям спрямо целта"], 1)
+        self.assertEqual(res.skipped["the cost is large against the target"], 1)
         res = simulate(market([FLAT] * 3, spread=0.5), [Entry(T0, 1, risk=1, reward=20)], replace(FREE, min_stop_spreads=4))
-        self.assertEqual(res.skipped["стопът е твърде близо"], 1)
+        self.assertEqual(res.skipped["the stop is too close"], 1)
 
     def test_daily_loss_limit_stops_the_day(self):
         rows, entries = [], []
@@ -113,7 +113,7 @@ class RuleTests(unittest.TestCase):
             rows += [FLAT, (100, 100, 98, 99), FLAT]
         res = simulate(market(rows), entries, replace(FREE, daily_loss_percent=2.5))
         self.assertEqual(len(res.trades), 3)
-        self.assertEqual(res.skipped["дневен лимит загуба"], 3)
+        self.assertEqual(res.skipped["daily loss limit"], 3)
 
     def test_city_lot_follows_the_money_target_and_the_margin(self):
         m, e = market([FLAT] * 3), Entry(T0, 1, risk=1, reward=3)
@@ -129,15 +129,15 @@ class RuleTests(unittest.TestCase):
             entries.append(Entry(T0 + 60 * len(rows), 1, risk=1, reward=1))
             rows += [FLAT, (100, 102, 100, 100), FLAT]
         res = simulate(market(rows), entries, replace(FREE, daily_goal_percent=1.5))
-        self.assertEqual((len(res.trades), res.skipped["дневната цел е стигната"]), (2, 2))
+        self.assertEqual((len(res.trades), res.skipped["the daily goal is reached"]), (2, 2))
 
     def test_no_entry_after_the_day_is_over_and_during_the_cooldown(self):
         m = market([FLAT] * 60)
         late = Entry(T0 + 600, 1, stop=99.0, target=103.0, flat_at=T0 + 600)
-        self.assertEqual(simulate(m, [late], FREE).skipped["денят свършва"], 1)
+        self.assertEqual(simulate(m, [late], FREE).skipped["the day is ending"], 1)
         two = [Entry(T0, 1, stop=99.0, target=103.0, flat_at=T0 + 300), Entry(T0 + 420, 1, stop=99.0, target=103.0)]
         self.assertEqual(len(simulate(m, two, FREE).trades), 2)
-        self.assertEqual(simulate(m, two, replace(FREE, cooldown_seconds=180)).skipped["скоро след друга сделка"], 1)
+        self.assertEqual(simulate(m, two, replace(FREE, cooldown_seconds=180)).skipped["soon after another trade"], 1)
 
     def test_trades_per_day_limit(self):
         rows, entries = [], []
@@ -145,12 +145,12 @@ class RuleTests(unittest.TestCase):
             entries.append(Entry(T0 + 60 * len(rows), 1, risk=1, reward=1))
             rows += [FLAT, (100, 102, 100, 100), FLAT]
         res = simulate(market(rows), entries, replace(FREE, max_trades_per_day=2))
-        self.assertEqual((len(res.trades), res.skipped["лимит сделки за деня"]), (2, 2))
+        self.assertEqual((len(res.trades), res.skipped["limit of trades for the day"]), (2, 2))
 
     def test_rollover_friday_evening_and_fed_decision_are_blocked(self):
         cases = {"rollover": utc(2026, 11, 17, 22, 5),          # 17:05 in New York
-                 "уикенд": utc(2026, 11, 20, 16, 30),           # Friday 18:30 by the broker
-                 "новина": utc(2026, 12, 9, 19, 5)}             # the Fed decision, 14:05 in New York
+                 "weekend": utc(2026, 11, 20, 16, 30),           # Friday 18:30 by the broker
+                 "news": utc(2026, 12, 9, 19, 5)}             # the Fed decision, 14:05 in New York
         rules = replace(FREE, news=True, rollover=True, weekend=True)
         for why, ts in cases.items():
             res = simulate(market([FLAT] * 5, start=ts), [Entry(ts, 1, risk=1, reward=2)], rules)
@@ -160,7 +160,7 @@ class RuleTests(unittest.TestCase):
         """Found when comparing with the city: it trades on Friday afternoon too, and the backtest forbade it."""
         ts = utc(2026, 10, 30, 17, 23)
         entry = Entry(ts, 1, stop=99.0, target=103.0, flat_at=utc(2026, 10, 30, 19, 55))
-        self.assertEqual(simulate(market([FLAT] * 5, start=ts), [entry], bt.AI_RULES).skipped["уикенд"], 1)
+        self.assertEqual(simulate(market([FLAT] * 5, start=ts), [entry], bt.AI_RULES).skipped["weekend"], 1)
         self.assertEqual(len(simulate(market([FLAT] * 5, start=ts), [entry], bt.CITY_RULES).trades), 1)
 
     def test_open_trade_is_closed_before_the_weekend(self):
@@ -251,11 +251,11 @@ class StatisticsTests(unittest.TestCase):
     def test_verdict_needs_enough_trades_and_a_clear_edge(self):
         few, noisy = bt.summary(self.trades([2] * 10)), bt.summary(self.trades([1, -1] * 40))
         clear, losing = bt.summary(self.trades([2, 2, -1] * 30)), bt.summary(self.trades([-1, -1, 1] * 40))
-        self.assertIn("твърде малко", bt.verdict(few, 0.0))
-        self.assertIn("няма доказано", bt.verdict(noisy, 0.5))
-        self.assertIn("има предимство", bt.verdict(clear, 0.01))
-        self.assertIn("няма доказано", bt.verdict(clear, 0.30))  # random entries are just as good
-        self.assertEqual("губи", bt.verdict(losing, 1.0))
+        self.assertIn("too few", bt.verdict(few, 0.0))
+        self.assertIn("no proven", bt.verdict(noisy, 0.5))
+        self.assertIn("has an edge", bt.verdict(clear, 0.01))
+        self.assertIn("no proven", bt.verdict(clear, 0.30))  # random entries are just as good
+        self.assertEqual("loses", bt.verdict(losing, 1.0))
 
     def test_random_entries_on_a_random_walk_look_like_the_strategy(self):
         rng = np.random.default_rng(1)
@@ -276,7 +276,7 @@ class StatisticsTests(unittest.TestCase):
         m = Market("XAUUSD", T0 + 60 * np.arange(len(c)), o, np.maximum(o, c) + .02, np.minimum(o, c) - .02, c,
                    np.ones(len(c)), np.full(len(c), 0.02))
         where = range(200, 29000, 240)
-        for sign, expected in ((1, "има предимство"), (-1, "губи")):
+        for sign, expected in ((1, "has an edge"), (-1, "loses")):
             entries = [Entry(int(m.t[i]), sign * (1 if c[i + 90] > c[i] else -1), risk=0.5, reward=1.0) for i in where]
             trades = simulate(m, entries, FREE).trades
             self.assertGreater(len(trades), 60)

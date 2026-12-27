@@ -86,24 +86,24 @@ def alive(pid):
 out = open(os.path.join(ROOT, "stdout.txt"), "w", encoding="utf-8")
 p = subprocess.Popen([sys.executable, "sync_bot.py", "--yes"], cwd=bot, env=env, stdout=out, stderr=subprocess.STDOUT)
 try:
-    wait_for(r"Активна стратегия: .*", 90, "the settings come from signal_engine")
-    wait_for(r"Градът тръгна.*", 90, "the city is started")
+    wait_for(r"Active strategy: .*", 90, "the settings come from signal_engine")
+    wait_for(r"The city is up.*", 90, "the city is started")
     first, t0 = city_pid(), time.time()
     while not os.path.exists(os.path.join(bot, "logs", "city.json")) and time.time() - t0 < 90:
         time.sleep(0.5)
     print("  OK  the city writes:", [(w["name"], w["mode"]) for w in json.loads(read(os.path.join(bot, "logs", "city.json")))["workers"]])
     subprocess.run(["taskkill", "/F", "/PID", str(first)], capture_output=True)  # a "crash" of only the test's city
-    wait_for(r"Градът спря неочаквано.*", 60, "the crash is noticed")
-    wait_for(r"Пускам града отново \(опит 1/5\)", 60, "the city is started again")
+    wait_for(r"The city stopped unexpectedly.*", 60, "the crash is noticed")
+    wait_for(r"Starting the city again \(attempt 1/5\)", 60, "the city is started again")
     second = city_pid(first)
-    wait_for(r"Свещ .*свещи от 'main'.*", 400, "a decision on a closed bar")
-    wait_for(r"Резултат по сметки -> main: ИЗПЪЛНЕНА.*", 600, "the order is filled in the fake demo")
+    wait_for(r"Bar .*bars from 'main'.*", 400, "a decision on a closed bar")
+    wait_for(r"Result by accounts -> main: FILLED.*", 600, "the order is filled in the fake demo")
     open(os.path.join(bot, "STOP"), "w").close()
     code = p.wait(90)
     time.sleep(2)
-    again = len(re.findall("Пускам града отново", read())) - 1
+    again = len(re.findall("Starting the city again", read())) - 1
     errors = [x[:200] for x in read().splitlines() + read(os.path.join(bot, "logs", "city_bot.log")).splitlines()
-              if "Traceback" in x or ("[ERROR]" in x and "Градът спря неочаквано" not in x)]
+              if "Traceback" in x or ("[ERROR]" in x and "The city stopped unexpectedly" not in x)]
     clean = code == 0 and not alive(second) and again == 0 and not errors
     print(f"  {'OK' if clean else 'FAIL'}  STOP: code {code}, city still running: {alive(second)}, starts after STOP: {again}, "
           f"errors: {errors[:5]}")

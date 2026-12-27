@@ -12,11 +12,13 @@ The Vault = the payroll (the day's summary) with Replay. Without WebGL the same 
 Three.js is in static/ (no internet). The texts in the city are in English, as in the clip.
 """
 
+from menu_text import fill
+
 CITY_CSP = ("default-src 'none'; script-src 'nonce-{nonce}' 'self'; style-src 'unsafe-inline'; "
             "img-src 'self' data: blob:; connect-src 'self'; manifest-src 'self'; base-uri 'none'; "
             "form-action 'none'; frame-ancestors 'none'")
 
-CITY_HTML = r"""<!doctype html>
+CITY_HTML = fill(r"""<!doctype html>
 <html lang="en">
 <head>
 <meta charset="utf-8">
@@ -272,12 +274,12 @@ border:1px solid var(--line);border-radius:12px;padding:9px 14px;display:none;ma
 <div class="modal" id="tradesWin" role="dialog" aria-modal="true"><div class="box wide"><button class="close" data-close>×</button><div id="tradesBody"></div></div></div>
 <div class="modal" id="testWin" role="dialog" aria-modal="true"><div class="box wide"><button class="close" data-close>×</button><div id="testBody"></div></div></div>
 <div class="modal" id="keys" role="dialog" aria-modal="true"><div class="box"><button class="close" data-close>×</button>
-  <h3>Опции в Alpaca (paper)</h3>
-  <p class="mut" style="margin-top:0">1. Направи безплатна сметка на alpaca.markets (стига имейл). 2. В Paper Trading: API Keys,
-  Generate New Keys. 3. Постави ги тук. Пазят се само на компютъра (файла .env) и са само за paper сметка: без истински пари.</p>
+  <h3>@[Options in Alpaca (paper)]</h3>
+  <p class="mut" style="margin-top:0">@[1. Make a free account at alpaca.markets (an email is enough). 2. In Paper Trading: API Keys,]
+  @[Generate New Keys. 3. Paste them here. They are kept only on the computer (the .env file) and are only for a paper account: no real money.]</p>
   <label>API Key ID<input id="kid" autocomplete="off" spellcheck="false" placeholder="PK..."></label>
   <label>Secret Key<input id="ksec" type="password" autocomplete="off" spellcheck="false"></label>
-  <div class="btns"><button class="btn" id="kSave">Запази и провери</button></div><p id="kMsg" class="mut"></p></div></div>
+  <div class="btns"><button class="btn" id="kSave">@[Save and check]</button></div><p id="kMsg" class="mut"></p></div></div>
 <div id="toast" role="status"></div>
 <script nonce="__NONCE__">
 (function(){
@@ -340,7 +342,7 @@ function poll(){
     if(d.page_rev){if(pageRev&&d.page_rev!==pageRev){location.reload();return}pageRev=d.page_rev}
     var day=d.city&&d.city.market&&d.city.market.date;if(day){if(pageDay&&day!==pageDay){location.reload();return}pageDay=day}
     data=d;offsetET=d.et_offset_hours||offsetET;if(d.local_offset_hours!=null)offsetPC=d.local_offset_hours;if(d.server_time)skew=d.server_time-Date.now()/1000;
-    setOffline(!d.city?"The city has not run yet: start the bot (AI Forest - старт).":
+    setOffline(!d.city?"The city has not run yet: start the bot (AI Forest - start).":
       (!d.alive?"The city is not running right now (bot stopped?). Showing the last state.":""));
     var rev=d.city&&d.city.markets_rev;if(rev&&rev!==marketsRev){marketsRev=rev;fetchMarkets()}
     render();
@@ -768,7 +770,7 @@ function setCam(c){$("#camSide").classList.toggle("on",c==="side");$("#camWide")
 $("#flatBtn").onclick=function(){var f=document.body.classList.toggle("flat");$("#flatBtn").textContent=f?"3D":"2D";try{localStorage.setItem("cityFlat",f?"1":"")}catch(e){}if(data)render();if(view3d)view3d.resize()};
 document.addEventListener("keydown",function(e){if(e.key==="Escape"){var open=document.querySelectorAll(".modal.open");if(open.length)open.forEach(function(m){m.classList.remove("open")});else App.select(null)}});
 function post(url,body){return fetch(url,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)}).then(function(r){return r.json()}).catch(function(){return{ok:false,message:"No connection to the PC."}})}
-$("#kSave").onclick=function(){var b=$("#kSave"),m=$("#kMsg");b.disabled=true;m.textContent="Проверявам ключовете в Alpaca...";
+$("#kSave").onclick=function(){var b=$("#kSave"),m=$("#kMsg");b.disabled=true;m.textContent="@[Checking the keys with Alpaca...]";
   post("api/alpaca-keys",{key_id:$("#kid").value.trim(),secret:$("#ksec").value.trim()}).then(function(r){m.textContent=r.message||"";b.disabled=false;
     if(r.ok){$("#ksec").value="";setTimeout(function(){$("#keys").classList.remove("open")},1800)}})};
 
@@ -1357,7 +1359,7 @@ app.attach3D(window.City3D);
 </script>
 </body>
 </html>
-"""
+""")
 
 
 def city_html(nonce: str) -> str:

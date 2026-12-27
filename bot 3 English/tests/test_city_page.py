@@ -60,7 +60,7 @@ class CityPage(unittest.TestCase):
                            "login": 100200300, "currency": "USD", "equity": 100000.0, "positions": [
                                {"symbol": "XAUUSD", "side": "BUY", "volume": 0.4, "price_open": 2650.1, "profit": 35.5,
                                 "swap": 0, "time": 0, "bot": True, "magic": config.MAGIC_NUMBER}]}}],
-                       "events": [{"t": time.time(), "text": "Свещ 15:00 | Сигнал=BUY"}]}, f)
+                       "events": [{"t": time.time(), "text": "Bar 15:00 | Signal=BUY"}]}, f)
         # city.json must be "alive": refresh the time
         city = json.load(open(city_bot.CITY_FILE, encoding="utf-8"))
         city["updated"] = time.time()

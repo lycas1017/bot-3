@@ -20,6 +20,8 @@ Installs the bot on this computer. Run it once (the Run button in VS Code or
   9. Daily restart (Task Scheduler, every day at DAILY_REFRESH_TIME from config.py): the bot,
      the city and the phone server start again, and MT5 is checked. If you stopped the bot
      yourself ("AI Forest - stop" or from the phone), the daily restart does not start it.
+ 10. If there is an older copy of the bot on the computer (the Bulgarian version), it takes over
+     from it: the settings and the history are copied and only this version starts (take_over.py).
 The trading mode does NOT change (DRY_RUN in config.py and accounts.toml stay the same).
 Report: logs/install_bot.log.
 
@@ -39,6 +41,7 @@ from datetime import date, datetime
 from xml.sax.saxutils import escape
 
 import config
+import take_over
 from accounts import AccountsError, load_accounts
 from trading_core import bot_running, running_bot_pids
 
@@ -51,11 +54,11 @@ REFRESH_CMD = os.path.join(config.BASE_DIR, "refresh_bot.cmd")
 REFRESH_TASK = "AI Forest - daily refresh"  # the task in Task Scheduler
 REFRESH_TASK_XML = os.path.join(config.LOG_DIR, "daily_refresh_task.xml")
 STOP_MARK = "install_bot"  # in STOP for a restart; an empty STOP = stopped by you
-DESKTOP_START = "AI Forest - старт.cmd"
-DESKTOP_STOP = "AI Forest - стоп.cmd"
-DESKTOP_PHONE = "AI Forest - телефон.cmd"
-DESKTOP_CITY = "AI Forest - град.cmd"
-AUTOSTART = "AI Forest бот.cmd"
+DESKTOP_START = "AI Forest - start.cmd"
+DESKTOP_STOP = "AI Forest - stop.cmd"
+DESKTOP_PHONE = "AI Forest - phone.cmd"
+DESKTOP_CITY = "AI Forest - city.cmd"
+AUTOSTART = "AI Forest bot.cmd"
 PHONE_WAIT_SECONDS = 30
 PACKAGES = {"MetaTrader5": "MetaTrader5", "numpy": "numpy", "pandas": "pandas", "sklearn": "scikit-learn",
             "ta": "ta", "dotenv": "python-dotenv", "joblib": "joblib"}
@@ -71,12 +74,15 @@ class Report:
         self.problems = 0
 
     def say(self, text=""):
-        print(text, flush=True)
+        try:
+            print(text, flush=True)
+        except UnicodeEncodeError:  # a path with Cyrillic in a console that cannot show it
+            print(ascii(text), flush=True)
         self.lines.append(text)
 
     def bad(self, text):
         self.problems += 1
-        self.say("ПРОБЛЕМ: " + text)
+        self.say("PROBLEM: " + text)
 
     def save(self):
         os.makedirs(config.LOG_DIR, exist_ok=True)
@@ -253,7 +259,7 @@ def refresh_task_xml(when, exe, workdir, user=None, start_day=None) -> str:
     return f"""<?xml version="1.0" encoding="UTF-16"?>
 <Task version="1.2" xmlns="http://schemas.microsoft.com/windows/2004/02/mit/task">
   <RegistrationInfo>
-    <Description>AI Forest: всеки ден рестарт на бота, града и сървъра за телефона; MT5 с включен Algo Trading (демо).</Description>
+    <Description>AI Forest: daily restart of the bot, the city and the phone server; MT5 with Algo Trading (demo).</Description>
   </RegistrationInfo>
   <Triggers>
     <CalendarTrigger>
@@ -311,7 +317,7 @@ def install_refresh_task(rep, exe) -> bool:
     when = refresh_time()
     if not when:
         remove_refresh_task(rep, quiet=True)
-        rep.say("Дневен рестарт: изключен (DAILY_REFRESH_TIME в config.py).")
+        rep.say("Daily restart: off (DAILY_REFRESH_TIME in config.py).")
         return True
     user = os.environ.get("USERNAME")
     if user and os.environ.get("USERDOMAIN"):
@@ -321,17 +327,17 @@ def install_refresh_task(rep, exe) -> bool:
         f.write(refresh_task_xml(when, exe, config.BASE_DIR, user))
     code, out = _schtasks("/Create", "/TN", REFRESH_TASK, "/XML", REFRESH_TASK_XML, "/F")
     if code != 0:
-        rep.bad(f"дневният рестарт не се записа в Task Scheduler ({out or code}).")
+        rep.bad(f"the daily restart was not saved in Task Scheduler ({out or code}).")
         return False
-    rep.say(f'Дневен рестарт: всеки ден в {when} (Task Scheduler: "{REFRESH_TASK}"). Ако компютърът е спал '
-            "тогава, рестартът става щом се събуди.")
+    rep.say(f'Daily restart: every day at {when} (Task Scheduler: "{REFRESH_TASK}"). If the computer was asleep '
+            "then, the restart happens as soon as it wakes up.")
     return True
 
 
 def remove_refresh_task(rep, quiet=False):
     code, _ = _schtasks("/Delete", "/TN", REFRESH_TASK, "/F")
     if code == 0 and not quiet:
-        rep.say(f'Махнах дневния рестарт ("{REFRESH_TASK}") от Task Scheduler.')
+        rep.say(f'Removed the daily restart ("{REFRESH_TASK}") from Task Scheduler.')
 
 
 def stopped_by_user() -> bool:
@@ -359,16 +365,16 @@ def ensure_refresh_task(rep):
     try:
         install_refresh_task(rep, pythonw_exe() or python_exe())
     except Exception as e:  # the restart goes on with the old time too
-        rep.bad(f"дневният рестарт не се премести на {when} ({e!r}).")
+        rep.bad(f"the daily restart was not moved to {when} ({e!r}).")
 
 
 def refresh_bot(rep, desktop) -> int:
     """The daily restart: stops the bot and starts it again (with the city, the phone server and MT5). The bot
     turns Algo Trading on in MT5 by itself if it is off (demo account). A bot stopped by you is not started."""
-    rep.say("Дневен рестарт.")
+    rep.say("Daily restart.")
     ensure_refresh_task(rep)
     if not anything_running() and stopped_by_user():
-        rep.say('Ботът е спрян от теб (файл STOP): не го пускам. Пусни го с "AI Forest - старт".')
+        rep.say('The bot was stopped by you (the STOP file): not starting it. Start it with "AI Forest - start".')
         return 0
     files = {"start": START_CMD}
     if os.path.exists(os.path.join(desktop, DESKTOP_START)):
@@ -378,11 +384,11 @@ def refresh_bot(rep, desktop) -> int:
     if phone_enabled():
         restart_phone_panel(rep)  # the new server: the open pages refresh by themselves
     if not start_bot(rep, files):
-        rep.say('Ботът не тръгна. Пусни го ръчно с "AI Forest - старт" на работния плот.')
+        rep.say('The bot did not start. Start it by hand with "AI Forest - start" on the desktop.')
         return 1
     if phone_enabled():
         check_phone(rep, show=False)
-    rep.say("Дневният рестарт е готов.")
+    rep.say("The daily restart is done.")
     return 0
 
 
@@ -392,7 +398,7 @@ def remove_files(desktop, startup, rep):
                  os.path.join(startup, AUTOSTART)):
         if os.path.exists(path):
             os.remove(path)
-            rep.say(f"Махнах: {path}")
+            rep.say(f"Removed: {path}")
 
 
 # ---------- checks ----------
@@ -400,7 +406,7 @@ def check_setup(rep) -> bool:
     ok = True
     rep.say(f"Python {sys.version.split()[0]}: {sys.executable}")
     if sys.version_info < (3, 11):
-        rep.bad("нужен е Python 3.11 или по-нов.")
+        rep.bad("Python 3.11 or newer is needed.")
         ok = False
     missing = []
     for module, package in PACKAGES.items():
@@ -409,12 +415,12 @@ def check_setup(rep) -> bool:
         except Exception:
             missing.append(package)
     if missing:
-        rep.bad(f"липсват пакети: {', '.join(missing)}. Пусни install_requirements.py и после пак този файл.")
+        rep.bad(f"missing packages: {', '.join(missing)}. Run install_requirements.py and then this file again.")
         ok = False
     else:
-        rep.say("Пакетите са наред.")
+        rep.say("The packages are fine.")
     if not os.path.exists(config.MODEL_PATH):
-        rep.bad("няма model.pkl. Пусни train_model.py.")
+        rep.bad("there is no model.pkl. Run train_model.py.")
         ok = False
     if os.path.exists(config.ACCOUNTS_FILE):
         try:
@@ -423,26 +429,28 @@ def check_setup(rep) -> bool:
             rep.bad(f"accounts.toml: {e}")
             return False
         enabled = [a for a in accounts if a.enabled]
-        rep.say(f"accounts.toml: {len(enabled)} включени сметки от {len(accounts)}.")
+        rep.say(f"accounts.toml: {len(enabled)} enabled accounts of {len(accounts)}.")
         for a in enabled:
             if not os.path.exists(a.terminal):
-                rep.bad(f"сметка '{a.name}': няма терминал {a.terminal}")
+                rep.bad(f"account '{a.name}': there is no terminal {a.terminal}")
                 ok = False
         if not enabled:
-            rep.bad("в accounts.toml няма включена сметка (enabled = true).")
+            rep.bad("accounts.toml has no enabled account (enabled = true).")
             ok = False
     else:
-        rep.say("accounts.toml още го няма: ботът ще го създаде сам от отворения MT5.")
-    rep.say("Режим: " + ("DRY RUN (само логва, без поръчки)" if config.DRY_RUN
-                         else "DRY_RUN = False (демо сметките в режим live пращат поръчки)"))
-    rep.say("Компютърът да не заспива, докато ботът работи: " + ("да" if getattr(config, "KEEP_PC_AWAKE", True) else "не"))
+        rep.say("accounts.toml is not there yet: the bot will create it by itself from the open MT5.")
+    rep.say("Mode: " + ("DRY RUN (only logs, no orders)" if config.DRY_RUN
+                         else "DRY_RUN = False (the demo accounts in live mode send orders)"))
+    rep.say("Keep the computer awake while the bot is running: "
+            + ("yes" if getattr(config, "KEEP_PC_AWAKE", True) else "no"))
     if phone_enabled():
         try:
             importlib.import_module("qrcode")
-            rep.say(f"Телефон: да (порт {config.PHONE_PORT}).")
+            rep.say(f"Phone: yes (port {config.PHONE_PORT}).")
         except Exception:
-            rep.say(f"Телефон: да (порт {config.PHONE_PORT}), но без пакета qrcode QR кодът няма да се покаже "
-                    "(пусни install_requirements.py). Адресът пак ще е на страницата.")
+            rep.say(f"Phone: yes (port {config.PHONE_PORT}), but without the qrcode package the QR code will not "
+                    "be shown "
+                    "(run install_requirements.py). The address will still be on the page.")
     return ok
 
 
@@ -453,22 +461,22 @@ def anything_running() -> bool:
 
 def stop_running_bot(rep) -> bool:
     if not anything_running():
-        rep.say("В момента няма работещ бот.")
+        rep.say("No bot is running at the moment.")
         return True
     with open(config.STOP_FILE, "w", encoding="utf-8") as f:
         f.write(STOP_MARK)  # a stop for a restart, not by you (see stopped_by_user)
-    rep.say("Спирам работещия бот (файл STOP)...")
+    rep.say("Stopping the running bot (the STOP file)...")
     deadline = time.monotonic() + STOP_WAIT_SECONDS
     while time.monotonic() < deadline:
         if not anything_running():
-            rep.say("Старият бот спря.")
+            rep.say("The old bot stopped.")
             return True
         time.sleep(1)
     try:
         os.remove(config.STOP_FILE)  # let it keep running, since I could not stop it cleanly
     except OSError:
         pass
-    rep.bad(f"работещият бот не спря за {STOP_WAIT_SECONDS} s. Затвори прозореца му и пусни този файл пак.")
+    rep.bad(f"the running bot did not stop within {STOP_WAIT_SECONDS} s. Close its window and run this file again.")
     return False
 
 
@@ -499,9 +507,9 @@ def wait_started(t0) -> bool:
     deadline = time.monotonic() + START_WAIT_SECONDS
     while time.monotonic() < deadline:
         lines = log_since(t0)
-        if any("вече работи" in line for line in lines):
+        if any("already running" in line for line in lines):
             return False
-        if any("Пуснати" in line for line in lines):
+        if any("Started" in line for line in lines):
             return bot_running()
         time.sleep(1)
     return False
@@ -513,11 +521,11 @@ def start_bot(rep, files) -> bool:
         launch(files[key])
         if wait_started(t0):
             time.sleep(8)  # time to connect to MT5
-            rep.say(f'Ботът е пуснат в собствен прозорец "AI Forest bot" (от {os.path.basename(files[key])}).')
+            rep.say(f'The bot is started in its own window "AI Forest bot" (from {os.path.basename(files[key])}).')
             for line in log_since(t0)[-12:]:
                 rep.say("  " + line)
             return True
-        rep.bad(f"ботът не тръгна от {files[key]} за {START_WAIT_SECONDS} s.")
+        rep.bad(f"the bot did not start from {files[key]} within {START_WAIT_SECONDS} s.")
         for line in log_since(t0)[-8:]:
             rep.say("  " + line)
         if anything_running():
@@ -531,10 +539,10 @@ def restart_phone_panel(rep):
     import phone_app
     if phone_app.panel_running():
         if phone_app.stop_panel():
-            rep.say("Спрях стария сървър за телефона (ще тръгне наново с бота).")
+            rep.say("Stopped the old phone server (it will start again with the bot).")
         else:
-            rep.bad("старият сървър за телефона не спря (работи със стария код). Ботът се пуска нормално; "
-                    "рестартирай компютъра или спри pythonw.exe от Task Manager и пусни този файл пак.")
+            rep.bad("the old phone server did not stop (it runs with the old code). The bot starts normally; "
+                    "restart the computer or stop pythonw.exe from Task Manager and run this file again.")
             return False
     return True
 
@@ -544,11 +552,11 @@ def check_phone(rep, show=True) -> bool:
     token = phone_app.load_token()
     data = phone_app.wait_up(config.PHONE_PORT, token, PHONE_WAIT_SECONDS)
     if data is None:
-        rep.bad(f"сървърът за телефона не отговаря на порт {config.PHONE_PORT}. Виж logs/phone_app.log.")
+        rep.bad(f"the phone server is not answering on port {config.PHONE_PORT}. See logs/phone_app.log.")
         return False
     addrs = phone_app.local_addresses()
-    rep.say(f"Телефон: сървърът работи на порт {config.PHONE_PORT} (ботът: {data['state']}). "
-            f"Адреси на компютъра: {', '.join(addrs) or 'няма мрежа'}.")
+    rep.say(f"Phone: the server is running on port {config.PHONE_PORT} (the bot: {data['state']}). "
+            f"Addresses of the computer: {', '.join(addrs) or 'no network'}.")
     ts = phone_app.tailscale_info()
     for line in phone_app.tailscale_lines(ts, config.PHONE_PORT):
         rep.say(line)
@@ -559,23 +567,29 @@ def check_phone(rep, show=True) -> bool:
     if show:
         try:
             phone_app.open_file(phone_app.write_link_page(token, config.PHONE_PORT, warning, ts=ts))
-            rep.say('QR кодът за телефона е отворен на екрана (и е на работния плот: "AI Forest - телефон").')
+            rep.say('The QR code for the phone is open on the screen (and is on the desktop: "AI Forest - phone").')
         except Exception as e:
-            rep.say(f'QR кодът: "AI Forest - телефон" на работния плот ({e}).')
+            rep.say(f'The QR code: "AI Forest - phone" on the desktop ({e}).')
     return True
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description="Инсталира бота: стартови файлове, автоматичен старт, рестарт")
-    parser.add_argument("--uninstall", action="store_true", help="махни файловете от работния плот и автостарта")
-    parser.add_argument("--no-autostart", action="store_true", help="без автоматичен старт с Windows")
-    parser.add_argument("--no-restart", action="store_true", help="само файловете, без да спира и пуска бота")
-    parser.add_argument("--no-link", action="store_true", help="без да отваря QR кода за телефона")
-    parser.add_argument("--refresh", action="store_true", help="дневният рестарт (пуска го Task Scheduler)")
+    parser = argparse.ArgumentParser(description="Installs the bot: start files, automatic start, restart")
+    parser.add_argument("--uninstall", action="store_true", help="remove the files from the desktop and the "
+                                                                 "automatic start")
+    parser.add_argument("--no-autostart", action="store_true", help="without an automatic start with Windows")
+    parser.add_argument("--no-restart", action="store_true", help="only the files, without stopping and "
+                                                                  "starting the bot")
+    parser.add_argument("--no-link", action="store_true", help="without opening the QR code for the phone")
+    parser.add_argument("--refresh", action="store_true", help="the daily restart (started by Task Scheduler)")
+    parser.add_argument("--shortcuts", metavar="FOLDER", help="put the shortcuts in this folder, not on the desktop")
+    parser.add_argument("--old", metavar="FOLDER", help="the older version, if it is not found by its shortcuts")
+    parser.add_argument("--accept-settings", action="store_true",
+                        help="move from the older version even if config.py differs: work with the settings here")
     args = parser.parse_args()
     rep = Report()
     if os.name != "nt":
-        rep.bad("install_bot.py е само за Windows.")
+        rep.bad("install_bot.py is only for Windows.")
         return 2
     home = os.path.expanduser("~")
     desktop = known_folder(FOLDERID_DESKTOP, os.path.join(home, "Desktop"))
@@ -590,40 +604,54 @@ def main() -> int:
             if phone_enabled():
                 import phone_app
                 if phone_app.panel_running() and phone_app.stop_panel():
-                    rep.say("Спрях сървъра за телефона.")
-            rep.say("Готово. Ботът вече няма да се пуска сам с Windows (start_bot.cmd в папката остава).")
+                    rep.say("Stopped the phone server.")
+            rep.say("Done. The bot will no longer start by itself with Windows (start_bot.cmd stays in the folder).")
             return 0
-        if not check_setup(rep):
-            rep.say("Инсталацията спря: оправи проблемите по-горе и пусни файла пак.")
+        places = [startup, desktop] + ([args.shortcuts] if args.shortcuts else [])
+        desktop = args.shortcuts or desktop
+        old = None if args.no_restart else take_over.find(places, args.old)
+        if old and not take_over.prepare(old, rep, args.accept_settings):
             return 1
+        if not check_setup(rep):
+            rep.say("The installation stopped: fix the problems above and run the file again.")
+            return 1
+        if old:
+            if not take_over.stop(old, rep):
+                return 1
+            take_over.copy_logs(old, rep)
         files = build_files(desktop, startup, python_exe(), autostart=not args.no_autostart, pyw=pythonw_exe())
+        if old:
+            take_over.finish(old, places, lambda path, target: write_cmd(path, [f'call "{cmd_path(target)}"']), rep)
         names = [DESKTOP_START, DESKTOP_STOP] + ([DESKTOP_PHONE] if "desktop_phone" in files else []) + \
             ([DESKTOP_CITY] if "desktop_city" in files else [])
-        rep.say("Работен плот: " + ", ".join(f'"{n[:-4]}"' for n in names) + f" в {desktop}")
+        rep.say("Desktop: " + ", ".join(f'"{n[:-4]}"' for n in names) + f" in {desktop}")
         if "autostart" in files:
-            rep.say(f"Автоматичен старт с Windows: {files['autostart']}")
+            rep.say(f"Automatic start with Windows: {files['autostart']}")
             install_refresh_task(rep, pythonw_exe() or python_exe())  # the daily restart (Task Scheduler)
         else:
             remove_refresh_task(rep, quiet=True)
         if args.no_restart:
-            rep.say("Без рестарт на бота (--no-restart).")
+            rep.say("Without restarting the bot (--no-restart).")
             return 0
         if not stop_running_bot(rep):
             return 1
         phone_restarted = restart_phone_panel(rep) if phone_enabled() else True
         if not start_bot(rep, files):
-            rep.say('Ботът не тръгна. Пусни го ръчно с "AI Forest - старт" на работния плот и прочети грешката там.')
+            rep.say('The bot did not start. Start it by hand with "AI Forest - start" on the desktop and read the '
+                    'error there.')
+            if old:
+                rep.say(f'To go back to the older version: run install_bot.py in {old}')
             return 1
         phone_ok = (check_phone(rep, show=not args.no_link) and phone_restarted) if phone_enabled() else True
         rep.say()
-        rep.say("ГОТОВО. Ботът работи в прозорец \"AI Forest bot\": не го затваряй (може да го минимизираш).")
-        rep.say("Спиране: \"AI Forest - стоп\" на работния плот. Пускане: \"AI Forest - старт\".")
+        rep.say("DONE. The bot is running in the window \"AI Forest bot\": do not close it (you can minimize it).")
+        rep.say("To stop it: \"AI Forest - stop\" on the desktop. To start it: \"AI Forest - start\".")
         if phone_enabled() and phone_ok:
-            rep.say("Телефон: сканирай QR кода от \"AI Forest - телефон\". С Tailscale работи навсякъде, "
-                    "без него - в същата Wi-Fi мрежа.")
+            rep.say("Phone: scan the QR code from \"AI Forest - phone\". With Tailscale it works everywhere, "
+                    "without it - in the same Wi-Fi network.")
         return 0 if phone_ok else 1
     except Exception as e:
-        rep.bad(f"неочаквана грешка: {e!r}")
+        rep.bad(f"unexpected error: {e!r}")
         return 1
     finally:
         rep.save()

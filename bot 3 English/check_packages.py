@@ -37,7 +37,7 @@ def main():
     for name in PACKAGES:
         spec = importlib.util.find_spec(name)
         if spec is None or not spec.submodule_search_locations:
-            print(f"  {name:12s} не е инсталиран")
+            print(f"  {name:12s} is not installed")
             continue
         root = list(spec.submodule_search_locations)[0]
         site_dir = os.path.dirname(root)
@@ -64,18 +64,18 @@ def main():
                     else:
                         other_errors.append((name, os.path.relpath(path, site_dir), str(e)))
         checked += n_pkg
-        status = f"БЛОКИРАНИ: {n_blocked}" if n_blocked else "OK"
-        print(f"  {name:12s} {n_pkg:4d} файла  {status}")
+        status = f"BLOCKED: {n_blocked}" if n_blocked else "OK"
+        print(f"  {name:12s} {n_pkg:4d} files  {status}")
 
-    print(f"\nПроверени файлове: {checked}")
+    print(f"\nChecked files: {checked}")
     if blocked:
-        print(f"\nWindows блокира {len(blocked)} файла:")
+        print(f"\nWindows blocks {len(blocked)} files:")
         for pkg, rel in blocked:
             print(f"  [{pkg}] {rel}")
     else:
-        print("\nWindows не блокира нито един файл - пакетите могат да се заредят.")
+        print("\nWindows does not block any file - the packages can be loaded.")
     if other_errors:
-        print(f"\n{len(other_errors)} файла не се заредиха по друга причина (обикновено не е проблем):")
+        print(f"\n{len(other_errors)} files did not load for another reason (usually not a problem):")
         for pkg, rel, err in other_errors[:5]:
             print(f"  [{pkg}] {rel}: {err}")
 
