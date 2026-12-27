@@ -421,9 +421,8 @@ function renderBrokers(d){
       maxLoss=(c.workers||[]).filter(function(t){return t.broker==="mt5"&&t.clocked_out==="max_loss"}).length;
     var detail="City daily loss limit reached · today "+usd(pnl)+" · "+limit+"% limit"+(maxLoss?" · "+maxLoss+" worker(s) remain stopped by personal limits":"");
     line("bad","MT5 City: daily stop active",detail);
-    var brake=c.brake||{},fresh=!!d.alive;
-    if(brake.tripped&&brake.tripped.mt5){line("warn","Resume blocked","Release the drawdown brake first.")}
-    else if(fresh&&m&&m.ok&&m.kind==="demo"&&m.server==="MetaQuotes-Demo"){
+    var fresh=!!d.alive;
+    if(fresh&&m&&m.ok&&m.kind==="demo"&&m.server==="MetaQuotes-Demo"){
       var rearm=function(){
         if(!window.confirm("City reached its daily loss limit. Start a new daily baseline from the demo account's current balance? This permits additional City risk up to "+limit+"% of that baseline. Workers stopped by their personal limits will remain stopped."))return;
         post("api/city/resume",{}).then(function(r){toast(r.message|| (r.ok?"City demo re-armed.":"Could not re-arm City demo."));if(r.ok)poll()})

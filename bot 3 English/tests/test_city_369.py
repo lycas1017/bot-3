@@ -155,7 +155,7 @@ class CityTests(unittest.TestCase):
         self.addCleanup(shutil.rmtree, self.tmp, True)
         limits = dict(LOG_DIR=self.tmp, STOP_FILE=os.path.join(self.tmp, "STOP"), CITY_LIVE_ALLOWLIST=[],
                       ENV_FILE=os.path.join(self.tmp, ".env"), CITY_ALLOW_SIMULATION=True, NEWS_GUARD=False,
-                      NEWS_FETCH=False, BRAKE_DRAWDOWN_PERCENT=0, REPORTS_ENABLED=False, DRY_RUN=False)
+                      NEWS_FETCH=False, REPORTS_ENABLED=False, DRY_RUN=False)
         patches = [mock.patch.multiple(config, **limits),
                    mock.patch.multiple(Feed369, HISTORY_BARS=1000, PATIENCE=1)]
         patches += [mock.patch.object(city_bot, n, os.path.join(self.tmp, os.path.basename(getattr(city_bot, n))))
@@ -338,13 +338,15 @@ class CityTests(unittest.TestCase):
 
 
 class ConfigTests(unittest.TestCase):
-    def test_three_robots_in_simulation_with_their_own_magics(self):
+    def test_three_robots_with_their_own_magics_and_two_of_them_send_orders(self):
         robots = [w for w in config.CITY_WORKERS if w["strategy"] == "f369"]
         self.assertEqual({w["symbols"][0]: w["compare"][0] for w in robots},
                          {"XAUUSD": "XAGUSD", "EURUSD": "GBPUSD", "GBPUSD": "EURUSD"})
         magics = [w["magic"] for w in config.CITY_WORKERS if w.get("magic")] + [config.MAGIC_NUMBER, config.TELEGRAM_MAGIC]
         self.assertEqual(len(magics), len(set(magics)))
-        self.assertEqual(config.CITY_LIVE_ALLOWLIST, [])                   # an unapproved strategy sends no orders
+        self.assertEqual(config.CITY_LIVE_ALLOWLIST, ["gold-369", "gbpusd-369"])       # 27 Dec: at the owner's request
+        eng = city_bot.CityEngine(now_fn=lambda: 0, specs=config.CITY_WORKERS, mt5_spec={"mode": "live", "terminal": None})
+        self.assertEqual([w.name for w in eng.workers if w.id in config.CITY_LIVE_ALLOWLIST], ["GOLD 369", "GBPUSD 369"])
         for w in robots:
             Detector369(w["symbols"][0], [w["compare"][0]], F369Settings())  # the profile knows the pair
 

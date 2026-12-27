@@ -1,4 +1,4 @@
-"""The fixes of 24 Dec 2026: one decision for the bot and the backtest, the guarded city process, the brake and the
+"""The fixes of 24 Dec 2026: one decision for the bot and the backtest, the guarded city process, the
 news even when the city is not running, the daily limit that is not reset without end, and simulation without
 needless stops and alarms."""
 import json
@@ -21,6 +21,7 @@ import MetaTrader5 as fake  # noqa: E402
 import numpy as np  # noqa: E402
 import pandas as pd  # noqa: E402
 
+import accounts  # noqa: E402
 import city_bot  # noqa: E402
 import config  # noqa: E402
 import live_bot  # noqa: E402
@@ -42,7 +43,7 @@ class Sandbox(unittest.TestCase):
         self.addCleanup(shutil.rmtree, self.tmp, True)
         self.use(mock.patch.multiple(config, LOG_DIR=self.tmp, STOP_FILE=os.path.join(self.tmp, "STOP"), NEWS_FETCH=False,
                                      NEWS_GUARD=False, REPORTS_ENABLED=False, CITY_ENABLED=True, DRY_RUN=False,
-                                     CITY_ALLOW_SIMULATION=True, CITY_LIVE_ALLOWLIST=[], BRAKE_DRAWDOWN_PERCENT=10.0))
+                                     CITY_ALLOW_SIMULATION=True, CITY_LIVE_ALLOWLIST=[]))
         for name in ("STATE_FILE", "CITY_FILE", "DAYS_FILE", "TRADES_FILE", "CONTROL_FILE", "LOG_FILE", "MARKETS_FILE",
                      "FIX_FILE"):
             self.use(mock.patch.object(city_bot, name, os.path.join(self.tmp, os.path.basename(getattr(city_bot, name)))))
@@ -56,10 +57,6 @@ class Sandbox(unittest.TestCase):
         started = patch.start()
         self.addCleanup(patch.stop)
         return started
-
-    def write_brake(self, peak=100000.0, tripped=False, key="mt5:1_Demo"):
-        with open(os.path.join(self.tmp, "brake.json"), "w", encoding="utf-8") as f:
-            json.dump({"version": 1, "peak": {key: peak}, "tripped": {"mt5": {"at": 1}} if tripped else {}}, f)
 
 
 def candles(last_drop=0.0, n=320):
@@ -286,44 +283,28 @@ class NewsBackup(Sandbox):
         self.assertEqual(self.refresh(g), len(news_guard.FEEDS))     # it is fresh already: no second download
 
 
-# ---------- the brake without the city ----------
-class BrakeWithoutCity(Sandbox):
-    def test_equity_below_the_saved_peak_blocks_even_if_the_city_never_tripped(self):
-        self.write_brake(peak=100000.0)
-        self.assertIsNone(trading_core.brake_block(("1_Demo", 90500.0)))
-        g = trading_core.brake_block(("1_Demo", 89900.0))
-        self.assertEqual((g.ok, g.reason), (False, "brake"))
-        self.assertIn("10.1%", g.text)
-        self.assertIsNone(trading_core.brake_block(("2_Other", 10.0)))   # another account: there is no peak of its own
-        self.assertIsNone(trading_core.brake_block())
-        self.write_brake(tripped=True)
-        self.assertEqual(trading_core.brake_block().reason, "brake")
+# ---------- 27 Dec: at the owner's request a loss no longer stops the bot ----------
+class NoStopAfterALoss(Sandbox):
+    def setUp(self):
+        super().setUp()
+        with open(os.path.join(self.tmp, "brake.json"), "w", encoding="utf-8") as f:  # left from the earlier version
+            json.dump({"version": 1, "peak": {"mt5:1_Demo": 250000.0}, "tripped": {"mt5": {"at": 1}}}, f)
 
-    def test_switched_off_brake_and_broken_file(self):
-        self.write_brake(peak=100000.0)
-        with mock.patch.object(config, "BRAKE_DRAWDOWN_PERCENT", 0):
-            self.assertIsNone(trading_core.brake_block(("1_Demo", 1000.0)))
-        with mock.patch.object(config, "CITY_ENABLED", False):           # without the city nobody updates the peak
-            self.assertIsNone(trading_core.brake_block(("1_Demo", 1000.0)))
-        for text in ("", "[]", '{"peak": 5}', '{"peak": {"mt5:1_Demo": "x"}}'):
-            with open(os.path.join(self.tmp, "brake.json"), "w", encoding="utf-8") as f:
-                f.write(text)
-            self.assertIsNone(trading_core.brake_block(("1_Demo", 1000.0)), text)
-
-    def test_ai_bot_does_not_send_an_order_below_the_brake(self):
+    def test_ai_bot_trades_after_a_large_loss(self):
         s = trading_core.AccountSession(log=logging.getLogger("t"), dry_run=False)
         self.assertTrue(s.refresh())
         s.consume_login_change()                                         # the first signal on a new account is skipped
+        self.use(mock.patch.object(s, "_entry_guard", return_value=trading_core.ec.GuardResult(True, "", "")))
         sig = trading_core.Signal(pd.Timestamp("2026-12-08 14:00"), 1, 1.0, 5.0, {1: 1.0, 0: 0.0, -1: 0.0}, time.time(), 3589.8)
         go = dict(threshold=0.5, sl_mult=2.0, tp_mult=5.0, deviation=20, magic=config.MAGIC_NUMBER)
-        self.write_brake(peak=120000.0, key=f"mt5:{s.account_key()}")    # the equity is 100,000: 16.7% below the peak
-        self.assertEqual(s.execute(sig, **go).get("reason"), "brake")
+        s.risk._day_start_equity = 250000.0                               # the equity is 100,000: -60% today
+        s.risk.max_daily_loss_percent = 3.0                               # an account can still have a limit of its own
+        self.assertIn("daily loss limit", s.execute(sig, **go)["text"])
         self.assertEqual(fake.SENT, [])
-        self.write_brake(peak=100000.0, key=f"mt5:{s.account_key()}")
-        self.use(mock.patch.object(s, "_entry_guard", return_value=trading_core.ec.GuardResult(True, "", "")))
+        s.risk.max_daily_loss_percent = 0
         self.assertEqual(s.execute(sig, **go)["status"], "done")
 
-    def test_telegram_copier_respects_the_brake(self):
+    def test_telegram_copier_trades_after_a_large_loss(self):
         c = signal_copier.TelegramCopier.__new__(signal_copier.TelegramCopier)
         c.channel, c._journal = "test", mock.Mock()
         c.now = lambda: datetime.fromtimestamp(NOW, tz=timezone.utc)
@@ -335,13 +316,36 @@ class BrakeWithoutCity(Sandbox):
         c.session.account_key.return_value = "1_Demo"
         plan = {"side": 1, "sl_dist": 5.0, "tp_dist": 5.0}
         self.use(mock.patch.object(signal_copier, "plan_trade", return_value=(plan, "")))
-        send = self.use(mock.patch.object(trading_core, "send_order", return_value={"status": "done", "text": ""}))
-        post, sig = {"id": 1, "time": c.now()}, {"entry": 3589.8}
-        self.write_brake(peak=120000.0)
-        self.assertIn("below its peak", c.execute(post, sig)["text"])
-        send.assert_not_called()
-        self.write_brake(peak=100000.0)
-        self.assertEqual(c.execute(post, sig)["status"], "done")
+        self.use(mock.patch.object(trading_core, "send_order", return_value={"status": "done", "text": ""}))
+        self.assertEqual(c.execute({"id": 1, "time": c.now()}, {"entry": 3589.8})["status"], "done")
+
+    def test_zero_in_accounts_toml_is_no_limit(self):
+        terminal = os.path.join(self.tmp, "terminal64.exe")
+        open(terminal, "w").close()
+
+        def limit(value):
+            path = os.path.join(self.tmp, "accounts.toml")
+            with open(path, "w", encoding="utf-8") as f:
+                f.write(f"[[account]]\nname = 'main'\nterminal = '{terminal}'\nmax_daily_loss_percent = {value}\n")
+            return accounts.load_accounts(path)[0]
+        self.assertEqual(limit(0).max_daily_loss_percent, 0)
+        self.assertIn("no daily limit", sync_bot.describe_account(limit(0)))
+        self.assertIn("daily limit 2.5%", sync_bot.describe_account(limit(2.5)))
+        for wrong in (-1, 21):
+            with self.assertRaises(accounts.AccountsError):
+                limit(wrong)
+
+    def test_settings_without_limits_and_pauses(self):
+        self.assertEqual([getattr(config, n) for n in ("MAX_DAILY_LOSS_PERCENT", "CITY_MAX_LOSS_PERCENT", "CITY_TOTAL_MAX_LOSS_PERCENT",
+                                                       "CITY_OPTION_MAX_LOSS_PERCENT", "CITY_SESSION_MAX_LOSS_USD")], [0] * 5)
+        midnight = datetime(2026, 12, 8, 22, 5, tzinfo=timezone.utc)      # 00:05 in Sofia
+        self.assertNotIn("rollover", trading_core.ec.guards_text(trading_core.ec.guard_settings(config), midnight))
+        rate = [{"ts": NOW, "title": "Fed rate", "country": "USD"}]
+        g = news_guard.NewsGuard(now_fn=lambda: NOW, fetch=False)
+        with mock.patch.object(g, "effective_events", return_value=rate):
+            self.assertIsNone(g.blocked(NOW, "XAUUSD"))
+            with mock.patch.object(config, "NEWS_GUARD", True):
+                self.assertEqual(g.blocked(NOW, "XAUUSD"), rate[0])
 
 
 # ---------- the city ----------
@@ -365,32 +369,24 @@ class City(Sandbox):
         w.try_enter(self.now, ss.market_clock(self.now))
         return w.pos
 
-    def test_brake_stops_real_orders_but_the_simulation_keeps_collecting_results(self):
-        eng, w = self.engine()
-        eng.brake["tripped"]["mt5"] = {"at": NOW - 100}
-        self.assertEqual(self.signal(eng, w)["kind"], "mt5sim")
-        self.assertEqual(fake.SENT, [])
-        eng, w = self.engine(live=["gold-orb"])
-        eng.brake["tripped"]["mt5"] = {"at": NOW - 100}
-        self.assertTrue(w.live)
-        self.assertIsNone(self.signal(eng, w))
-        self.assertEqual(fake.SENT, [])
-        self.assertIn("drawdown brake", w.thoughts[-1]["text"])
-
-    def test_tripping_names_the_positions_opened_by_hand_and_leaves_them(self):
-        eng, w = self.engine()
-        fake.order_send(dict(symbol="XAUUSD", type=fake.ORDER_TYPE_BUY, volume=3.0, magic=0, sl=0.0, tp=0.0))
-        fake.order_send(dict(symbol="XAUUSD", type=fake.ORDER_TYPE_BUY, volume=0.1, magic=config.MAGIC_NUMBER, sl=0.0, tp=0.0))
-        w.pos = {"kind": "mt5sim", "side": 1, "opened": NOW - 60, "entry": 3589.0, "mpp": 100.0, "lot": 0.1}
-        notify = self.use(mock.patch.object(city_bot, "notify"))
-        eng.mt5.equity = 100000.0
-        eng.brake_guard(NOW)
-        eng.mt5.equity = 80000.0
-        eng.brake_guard(NOW)
-        self.assertTrue(eng.brake_tripped("mt5"))
-        self.assertIn("1 position opened by hand", notify.call_args.args[0])
-        self.assertEqual([p.magic for p in fake.POSITIONS], [0])          # the bot's is closed, the manual one is not
-        self.assertNotIn("flatten", w.pos)                                # the simulated one is not in the account
+    def test_loss_does_not_stop_the_robots_when_the_limits_are_off(self):
+        def after_a_loss(percent):
+            self.use(mock.patch.multiple(config, CITY_MAX_LOSS_PERCENT=percent, CITY_TOTAL_MAX_LOSS_PERCENT=percent))
+            eng, w = self.engine(live=["gold-orb"])
+            eng.day_start["mt5"] = 100000.0
+            w.realized, w.history = -60000.0, [{"kind": "mt5", "pnl": -60000.0}]
+            w.recheck_clock_out(self.now)
+            eng.city_guard()
+            return eng, w
+        eng, w = after_a_loss(2.0)
+        self.assertEqual((eng.halted.get("mt5"), w.clocked_out), (True, "city"))
+        eng.save_state()                                                   # the stop is in the state of the day...
+        eng, w = after_a_loss(0)
+        eng.halted, w.clocked_out = {"mt5": True}, "city"                  # ...and ends when the limit is turned off
+        eng.city_guard()
+        self.assertEqual((eng.halted, w.clocked_out), ({}, None))
+        self.assertEqual(self.signal(eng, w)["kind"], "mt5")               # a real order to the demo account
+        self.assertEqual(len(fake.SENT), 1)
 
     def resume(self, eng):
         self.now += 60
@@ -415,13 +411,6 @@ class City(Sandbox):
         self.assertTrue(self.resume(eng))
         with mock.patch.object(config, "CITY_MAX_RESUMES_PER_DAY", 0):     # 0 = unlimited, as before
             self.assertTrue(self.resume(eng))
-
-    def test_order_is_stopped_even_if_the_brake_trips_after_the_first_check(self):
-        eng, w = self.engine(live=["gold-orb"])
-        w.reading = ss.Reading(t=self.now - 60, close=3589.6, atr=2.0, signal=1, or_hi=3589.0, or_lo=3580.0, level=3589.0)
-        eng.brake["tripped"]["mt5"] = {"at": NOW}
-        w.enter_mt5(self.now, 1, "BUY")                                    # directly, without try_enter
-        self.assertEqual((w.pos, fake.SENT), (None, []))
 
     def test_reports_show_the_simulation_apart_from_the_account(self):
         day = datetime(2026, 12, 8, 12)

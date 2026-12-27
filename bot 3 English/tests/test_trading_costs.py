@@ -199,7 +199,8 @@ class Orders(Base):
 class Guards(Base):
     def test_rollover(self):
         s = self.session()
-        with mock.patch.object(trading_core, "datetime", fixed_now(REAL_MIDNIGHT)):
+        with mock.patch.object(trading_core, "datetime", fixed_now(REAL_MIDNIGHT)), \
+                mock.patch.object(config, "ROLLOVER_GUARD", True):  # 27 Dec: off in config.py
             res = self.execute(s)
         self.assertEqual((res["status"], res["reason"]), ("skipped", "rollover"))
         self.assertEqual(mt5.SENT, [])
@@ -373,7 +374,7 @@ class Worker(Base):
         self.assertTrue(snaps)
         costs = snaps[-1]["costs"]
         self.assertEqual((costs["trades"], costs["days"]), (0, 7))
-        self.assertIn("rollover", costs["guards"]["text"])
+        self.assertIn("spread above 3x", costs["guards"]["text"])
         files = [f for f in os.listdir(self.tmp) if f.startswith("spread_100200300_MetaQuotes-Demo_XAUUSD_2026-11")]
         self.assertEqual(len(files), 1)
         with open(os.path.join(self.tmp, files[0]), encoding="utf-8-sig") as f:

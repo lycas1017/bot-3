@@ -14,7 +14,7 @@
 [defaults]                      # applies to all accounts, unless the account says otherwise
 mode = "dry_run"                # "dry_run" = only logs; "live" = sends orders (and DRY_RUN = False in config.py)
 risk_percent = 1.0              # % of the balance of THIS account, risk per trade (5 at most)
-max_daily_loss_percent = 3.0    # stops for the day at this loss (20 at most)
+max_daily_loss_percent = 3.0    # stops for the day at this loss (20 at most; 0 = no limit)
 max_open_positions = 1          # positions on the symbol in this account (5 at most)
 
 [[account]]

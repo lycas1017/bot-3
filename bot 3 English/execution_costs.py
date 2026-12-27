@@ -29,7 +29,7 @@ from datetime import date, datetime, timedelta, timezone
 from datetime import time as dt_time
 
 COST_KINDS = ("spread", "slippage", "commission", "swap")
-SKIP_REASONS = ("rollover", "spread", "cost", "daily_cap", "lot", "news", "brake",  # 8 Dec: + news, brake
+SKIP_REASONS = ("rollover", "spread", "cost", "daily_cap", "lot", "news",  # 8 Dec: + news
                 "weekend", "stops")  # 10 Dec: + Friday evening (the AI bot), stop too close to the price
 EXIT_NAMES = {4: "SL", 5: "TP", 6: "stop out", 0: "by hand", 1: "by hand", 2: "by hand", 3: "bot"}
 

@@ -710,41 +710,14 @@ def _bot_keeps_algo_on() -> bool:
         return False
 
 
-# ---------- 8 Dec: the news pause and the emergency brake (for the AI bot too) ----------
+# ---------- 8 Dec: the news pause (for the AI bot too) ----------
 _NEWS = None
 
 
-def brake_block(account=None):
-    """GuardResult(False, "brake", ...) after a large drop from the peak, otherwise None. The city writes
-    logs/brake.json, but it may not be running exactly when the equity falls. So account =
-    (AccountSession.account_key(), equity) is also compared with the recorded peak: BRAKE_DRAWDOWN_PERCENT
-    below it there are no new trades, without waiting for the city."""
-    try:
-        with open(os.path.join(config.LOG_DIR, "brake.json"), encoding="utf-8") as f:
-            state = json.load(f)
-        if (state.get("tripped") or {}).get("mt5"):
-            return ec.GuardResult(False, "brake", "the emergency brake is on (the equity fell from its peak) - "
-                                                  "no new trades until 'Continue' on the phone")
-        key, equity = account or (None, 0.0)
-        peak = float((state.get("peak") or {}).get(f"mt5:{key}") or 0.0)
-    except (OSError, ValueError, AttributeError, TypeError):
-        return None
-    percent = float(getattr(config, "BRAKE_DRAWDOWN_PERCENT", 0) or 0)
-    if not getattr(config, "CITY_ENABLED", False) or percent <= 0 or peak <= 0 or equity > peak * (1 - percent / 100):
-        return None
-    return ec.GuardResult(False, "brake", f"the equity {equity:,.2f} is {(peak - equity) / peak * 100:.1f}% below "
-                                          "its peak "
-                                          f"{peak:,.2f} (the brake is at {percent:g}%) - no new trades")
-
-
-def extra_entry_block(symbol, now=None, account=None):
-    """GuardResult(False, ...) if there is no entry right now: a drop from the peak (brake_block) or a pause around
-    important news (news_guard.py). Otherwise None."""
+def extra_entry_block(symbol, now=None):
+    """GuardResult(False, ...) if there is no entry right now because of important news (news_guard.py), otherwise None."""
     global _NEWS
     now = time.time() if now is None else now
-    blocked = brake_block(account)
-    if blocked is not None:
-        return blocked
     try:
         if _NEWS is None:  # the city downloads the calendar; without the city the AI bot downloads it itself
             _NEWS = news_guard.NewsGuard(fetch=not getattr(config, "CITY_ENABLED", True), backup=True)
@@ -1003,9 +976,7 @@ class AccountSession:
                     return {"status": "skipped", "text": text}
                 # The costs (execution_costs.py): rollover, spread, cost against the target, trades today.
                 ctx = self._order_context(sig, bar_seconds)
-                info = mt5.account_info()
-                account = (self.account_key(), float(info.equity)) if info is not None else None
-                guard = extra_entry_block(self.symbol, account=account) or self._entry_guard(tick, tp_dist, magic)
+                guard = extra_entry_block(self.symbol) or self._entry_guard(tick, tp_dist, magic)
                 if guard.ok:  # 10 Dec: Friday evening, no new trade before the weekend
                     guard = weekend_entry_block(now_srv) or guard
                 if not guard.ok:

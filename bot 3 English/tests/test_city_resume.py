@@ -38,7 +38,6 @@ class CityResumeTests(unittest.TestCase):
             "updated": time.time(),
             "totals": {"pnl": -2027.27, "trades": 64, "halted": {"mt5": True}},
             "brokers": {"mt5": {"kind": "demo", "server": "MetaQuotes-Demo", "login": 100200300}},
-            "brake": {"tripped": {}},
             "workers": [{"broker": "mt5", "clocked_out": "max_loss"}],
         }
         city.update(changes)
@@ -46,7 +45,7 @@ class CityResumeTests(unittest.TestCase):
             json.dump(city, f)
         return city
 
-    def test_city_rearm_is_separate_from_drawdown_resume(self):
+    def test_city_rearm_leaves_a_request_for_the_city(self):
         self.city_snapshot()
 
         result = phone_app.PhoneServer.city_resume(self.server)
@@ -55,15 +54,6 @@ class CityResumeTests(unittest.TestCase):
         with open(self.control_file, encoding="utf-8") as f:
             control = json.load(f)
         self.assertGreater(control["resume_mt5"], 0)
-        self.assertNotIn("brake_resume", control)
-
-    def test_city_rearm_refuses_active_drawdown_brake(self):
-        self.city_snapshot(brake={"tripped": {"mt5": {"at": time.time()}}})
-
-        result = phone_app.PhoneServer.city_resume(self.server)
-
-        self.assertFalse(result["ok"])
-        self.assertFalse(os.path.exists(self.control_file))
 
     def test_city_rearm_refuses_stale_or_non_demo_status(self):
         self.city_snapshot(updated=time.time() - phone_app.CITY_STALE_SECONDS - 1)

@@ -160,7 +160,7 @@ class WorkerHandle:
 
 def describe_account(a):
     parts = [f"Account '{a.name}'", "ENABLED" if a.enabled else "disabled", a.terminal,
-             f"mode {a.mode}", f"risk {a.risk_percent}%", f"daily limit {a.max_daily_loss_percent}%",
+             f"mode {a.mode}", f"risk {a.risk_percent}%", f"daily limit {a.max_daily_loss_percent}%" if a.max_daily_loss_percent > 0 else "no daily limit",
              (f"only account {a.login}" + (f" on {a.server}" if a.server else "")) if a.login
              else "follows the account logged in to MT5"]
     if a.allow_real:
