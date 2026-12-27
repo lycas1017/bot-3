@@ -1,0 +1,46 @@
+# accounts.toml: which MetaTrader 5 accounts trade on the same signal (sync_bot.py).
+#
+# Copy this file as accounts.toml and adjust it. If accounts.toml is missing,
+# sync_bot.py creates it by itself with the MT5 that is open at the moment (DRY RUN only).
+#
+# IMPORTANT: every account is in a SEPARATE installation of MetaTrader 5 (a separate folder
+# with terminal64.exe). The MetaTrader5 package for Python connects to only one terminal
+# per process, so sync_bot.py starts one process for every account.
+# Log in by hand once in every terminal and tick "Save password".
+# The bot NEVER writes passwords and does not switch the account in the terminal.
+#
+# Write Windows paths in SINGLE quotes: 'C:\Program Files\MetaTrader 5\terminal64.exe'
+
+[defaults]                      # applies to all accounts, unless the account says otherwise
+mode = "dry_run"                # "dry_run" = only logs; "live" = sends orders (and DRY_RUN = False in config.py)
+risk_percent = 1.0              # % of the balance of THIS account, risk per trade (5 at most)
+max_daily_loss_percent = 3.0    # stops for the day at this loss (20 at most)
+max_open_positions = 1          # positions on the symbol in this account (5 at most)
+
+[[account]]
+name = "demo1"                  # a short name (Latin letters, digits, - and _), shown in the logs
+terminal = 'C:\Program Files\MetaTrader 5\terminal64.exe'
+signal_source = true            # the bars for the signal come from here; if the terminal fails, the bot uses the next one
+# login = 12345678              # optional: trade ONLY if the terminal is on this account.
+#                               # Without login the bot follows the account you are logged in to in MT5.
+# server = "MetaQuotes-Demo"    # optional: and only on this server (exactly as written in MT5)
+# symbol = "XAUUSD"             # optional: the exact name at the broker. Without it the bot searches (XAUUSDm, GOLD...)
+
+[[account]]
+name = "demo2"
+terminal = 'C:\MT5\Demo2\terminal64.exe'
+portable = true                 # true if this installation is started with /portable
+risk_percent = 0.5              # every account can have its own risk
+enabled = false                 # false = skip this account
+
+# A real account trades ONLY if all 5 conditions are met (server = "..." is recommended too):
+#   1) login = the exact account number      2) allow_real = true   3) mode = "live"
+#   4) DRY_RUN = False in config.py          5) you confirm with YES at start (or start with --yes)
+# Otherwise the bot only watches there and records what it would do.
+[[account]]
+name = "real1"
+terminal = 'C:\MT5\Real\terminal64.exe'
+# login = 87654321
+mode = "dry_run"
+allow_real = false
+enabled = false

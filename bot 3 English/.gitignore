@@ -1,0 +1,22 @@
+# Private data and generated files: not uploaded to git
+.env
+model.pkl
+logs/
+backtest_equity.png
+__pycache__/
+
+# local settings and generated files
+accounts.toml
+STOP
+mql5/AI_Forest_Model.mqh
+start_bot.cmd
+stop_bot.cmd
+phone.cmd
+.phone_token
+phone_link.html
+
+# old copies, archives and files with keys
+backup_*/
+*.zip
+alpaca*
+*.bak
