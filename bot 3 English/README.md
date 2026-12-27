@@ -593,6 +593,7 @@ trailing stop; the exact differences and assumptions are in [`PUBLIC_BREAKOUT_PA
 | `stop_bot.py`       | Stops the bot calmly (the STOP file) and waits for it to finish   |
 | `phone_app.py`      | The bot on the phone: web server, the phone page, the QR code     |
 | `menu_text.py`, `menu_bg.json` | The menu on the phone in Bulgarian: the only file with Bulgarian texts |
+| `report_page.py`    | The "Tests" page on the phone: the newest `docs/BACKTEST_*.md`    |
 | `phone_status.py`   | `logs/status.json`: what the phone sees (written by `sync_bot.py`) |
 | `city_bot.py`       | The city: the scalper robots (MT5 demo + options in Alpaca paper) |
 | `scalp_strategies.py` | NYSE calendar, the sessions (369 too), VWAP / EMA / ORB, option valuation |

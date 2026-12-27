@@ -173,6 +173,20 @@ def write_cmd(path, body, block=False):
         f.write(data)
 
 
+def use_this_python(py):
+    """The other .cmd files in the folder (update, export, diagnostics) call "python". On a computer with several
+    Pythons that may be another one, so they get the path of the Python that the bot works with."""
+    for name in sorted(os.listdir(config.BASE_DIR)):
+        if name.lower().endswith(".cmd"):
+            path = os.path.join(config.BASE_DIR, name)
+            with open(path, "rb") as f:
+                old = f.read()
+            new = re.sub(rb"(?m)^python (?=\w+\.py)", lambda m: f'"{py}" '.encode(), old)
+            if new != old:
+                with open(path, "wb") as f:
+                    f.write(new)
+
+
 # ---------- the files ----------
 def build_files(desktop, startup, py, autostart=True, pyw=None):
     """Creates the start files. Returns a dict name -> path."""
@@ -619,6 +633,7 @@ def main() -> int:
             if not take_over.stop(old, rep):
                 return 1
             take_over.copy_logs(old, rep)
+        use_this_python(python_exe())
         files = build_files(desktop, startup, python_exe(), autostart=not args.no_autostart, pyw=pythonw_exe())
         if old:
             take_over.finish(old, places, lambda path, target: write_cmd(path, [f'call "{cmd_path(target)}"']), rep)

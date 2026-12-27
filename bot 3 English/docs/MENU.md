@@ -16,5 +16,6 @@ The code, the log and the files are in English. What you see on the phone is in 
 **A new button or message:** write it in English in the code and add the pair. A text without a pair is shown in English.
 `tests/test_english_version.py` fails if a text of the menu has no pair, or if Bulgarian letters appear in the code.
 
-Not translated: the reports and notifications (they are in English in Telegram too), the 3D city except for the window
-for the Alpaca keys, and the messages of MetaTrader, Alpaca and Python.
+Not translated: the reports and notifications (they are in English in Telegram too), the backtest on the "Tests" page
+(`report_page.py` shows the newest `docs/BACKTEST_*.md`), the 3D city except for the window for the Alpaca keys, and the
+messages of MetaTrader, Alpaca and Python.

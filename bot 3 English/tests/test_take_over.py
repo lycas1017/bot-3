@@ -167,6 +167,15 @@ class TakeOver(unittest.TestCase):
         kept = [n for n in os.listdir(self.new) if n.startswith("logs_")]
         self.assertEqual(self.read(os.path.join(self.new, kept[0]), "sync_bot.log"), "mine")
 
+    def test_the_other_cmd_files_get_the_path_of_this_python(self):
+        with open(os.path.join(self.new, "diag.cmd"), "wb") as f:
+            f.write(b'@echo off\r\n(title x\r\npython diag_asia.py\r\necho python x.py\r\nexit\r\n)\r\n')
+        for _ in range(2):  # the second time there is nothing to change
+            install_bot.use_this_python(r"C:\Py 3\python.exe")
+        with open(os.path.join(self.new, "diag.cmd"), "rb") as f:
+            self.assertEqual(f.read(), b'@echo off\r\n(title x\r\n"C:\\Py 3\\python.exe" diag_asia.py\r\n'
+                                       b'echo python x.py\r\nexit\r\n)\r\n')
+
     def test_the_report_survives_a_console_without_cyrillic(self):
         class Console:
             encoding = "cp437"

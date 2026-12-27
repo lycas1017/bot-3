@@ -51,6 +51,7 @@ from city_page import CITY_CSP, city_html
 from execution_costs import new_york_offset_hours
 from menu_text import T, fill, say
 from phone_status import read_status, write_json_atomic
+from report_page import REPORT_CSP, report_html
 from trading_core import (NO_PROMPT_ENV, acquire_instance_lock, bot_running, pid_alive, power_status,
                           release_instance_lock, remove_pid, write_pid)
 
@@ -418,6 +419,7 @@ color:#22d3ee;text-decoration:none;font-weight:700;font-size:13px;letter-spacing
 <header class="top">
   <div class="brand"><img src="icon-192.png" alt="" width="30" height="30"><span>AI Forest</span></div>
   <a class="city-link" href="city">@[City] ▸</a>
+  <a class="city-link" style="margin-left:0" href="tests">@[Tests] ▸</a>
   <div class="conn" id="conn"><span class="dot"></span><span id="connText">@[connecting...]</span></div>
 </header>
 <div id="offline" class="banner" role="alert" hidden></div>
@@ -1457,6 +1459,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
         if route == "/api/status":
             st = self.server.status()  # the reports and notifications in "forest" stay in English, as in Telegram
             return self._json({**in_menu_language({**st, "forest": None}), "forest": st["forest"]})
+        if route == "/tests":
+            return self._send(200, report_html(), "text/html; charset=utf-8",
+                              {"Content-Security-Policy": REPORT_CSP})
         if route == "/city":
             nonce = secrets.token_urlsafe(16)
             return self._send(200, city_html(nonce), "text/html; charset=utf-8",
@@ -1831,8 +1836,9 @@ def panel_running() -> bool:
 
 
 # The files the phone page depends on. A changed file = the server needs a restart.
-PANEL_CODE = ("phone_app.py", "phone_status.py", "trading_core.py", "execution_costs.py", "config.py", "city_page.py",
-              "scalp_brokers.py", "scalp_strategies.py", "notifier.py", "news_guard.py")
+PANEL_CODE = ("phone_app.py", "report_page.py", "menu_text.py", "menu_bg.json", "phone_status.py", "trading_core.py",
+              "execution_costs.py", "config.py", "city_page.py", "scalp_brokers.py", "scalp_strategies.py", "notifier.py",
+              "news_guard.py")
 
 
 def panel_outdated() -> bool:

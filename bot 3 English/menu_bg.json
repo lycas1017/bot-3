@@ -234,7 +234,12 @@
   "The server is running on port": "Сървърът работи на порт",
   "on the computer": "на компютъра",
   "The page was made": "Страницата е направена",
-  "on": "на"
+  "on": "на",
+  "Tests": "Тестове",
+  "AI Forest: tests": "AI Forest: тестове",
+  "Back": "Назад",
+  "There is no test report yet.": "Още няма отчет от тест.",
+  "The report cannot be read.": "Отчетът не може да се прочете."
  },
  "messages": {
   "The connection to the terminal was lost (is MT5 closed?) - I will try again.": "Връзката с терминала се изгуби (затворен ли е MT5?) - ще опитам отново.",

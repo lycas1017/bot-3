@@ -25,6 +25,7 @@ import bot_reports  # noqa: E402
 import execution_costs as ec  # noqa: E402
 import menu_text  # noqa: E402
 import phone_app  # noqa: E402
+import report_page  # noqa: E402
 
 CYRILLIC = re.compile("[\u0400-\u04ff]")
 CODE = ("*.py", "*.cmd", "*.md", "*.html", "*.txt", "*.json", ".env.example", "accounts.example.toml", "tests/*.py",
@@ -49,7 +50,7 @@ class Menu(unittest.TestCase):
     def used(self):
         """Every @[text] and T("text") in the code."""
         out = set()
-        for name in ("phone_app.py", "city_page.py"):
+        for name in ("phone_app.py", "city_page.py", "report_page.py"):
             for node in ast.walk(ast.parse(read(name))):
                 if isinstance(node, ast.Constant) and isinstance(node.value, str):
                     out |= set(menu_text.PLACE.findall(node.value))
@@ -124,6 +125,29 @@ class Menu(unittest.TestCase):
                 self.assertRegex(text, CYRILLIC)
                 self.assertNotRegex(text.replace("rollover", ""), "[a-z]{3,}")
             self.assertEqual(ask("city")["ai"]["events"][0]["text"], status["events"][0]["text"])
+
+
+class TestsPage(unittest.TestCase):
+    def test_the_newest_report_is_shown(self):
+        with tempfile.TemporaryDirectory() as d:
+            self.assertIn(menu_text.T("There is no test report yet."), report_page.report_html(d))
+            for name, text in (("BACKTEST_2026-01-01.md", "old"), ("BACKTEST_2026-02-01.md", "# New <b>\n\n- a\n- `b`\n")):
+                with open(os.path.join(d, name), "w", encoding="utf-8") as f:
+                    f.write(text)
+            page = report_page.report_html(d)
+        self.assertIn("<h1>New &lt;b&gt;</h1><ul><li>a</li><li><code>b</code></li></ul>", page)
+        self.assertIn(menu_text.T("Back"), page)
+        self.assertNotIn("@[", page)
+
+    def test_the_link_and_the_address(self):
+        self.assertIn(f'href="tests">{menu_text.T("Tests")}', phone_app.APP_HTML)
+        srv = phone_app.PhoneServer(("127.0.0.1", 0), "tok", starter=None)
+        threading.Thread(target=srv.serve_forever, daemon=True).start()
+        self.addCleanup(srv.server_close)
+        self.addCleanup(srv.shutdown)
+        with urllib.request.urlopen(f"http://127.0.0.1:{srv.server_address[1]}/tok/tests", timeout=10) as r:
+            self.assertEqual(r.headers["Content-Security-Policy"], report_page.REPORT_CSP)
+            self.assertIn("<table>", r.read().decode("utf-8"))
 
 
 class FilesOfTheBulgarianVersion(unittest.TestCase):
