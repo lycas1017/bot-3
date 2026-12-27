@@ -18,7 +18,8 @@ Put this folder next to the old one and run `python install_bot.py` in it. In th
 
 1. finds the old folder by the Bulgarian shortcuts (or `--old "FOLDER"`);
 2. compares `config.py`. A different setting stops the move before anything is touched. Then make the settings the same,
-   or use `--accept-settings` to work with the ones here;
+   or use `--accept-settings` to work with the ones here. Since 27 Dec the loss limits and the pauses differ on purpose
+   ([`DECISIONS.md`](DECISIONS.md)), so this option is needed;
 3. copies `.env`, `accounts.toml`, `model.pkl` and the phone key, while the old bot is still running;
 4. checks the packages and the accounts;
 5. stops the old bot, its city and its phone server. The open positions stay with their stops. Only then it copies `logs`;

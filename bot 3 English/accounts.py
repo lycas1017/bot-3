@@ -47,10 +47,10 @@ class AccountSpec:
         return dict(self.__dict__)
 
 
-def _number(value, where, key, lo, hi):
+def _number(value, where, key, lo, hi, zero_is_off=False):
     if isinstance(value, bool) or not isinstance(value, (int, float)):
         raise AccountsError(f"{where}: {key} must be a number, but it is {value!r}")
-    if not (lo < value <= hi):
+    if not (lo < value <= hi) and not (zero_is_off and value == 0):
         raise AccountsError(f"{where}: {key} = {value} is outside the allowed range (above {lo} and up to {hi})")
     return float(value)
 
@@ -105,7 +105,7 @@ def _parse_account(raw, defaults, index):
         mode=mode, **flags,
         risk_percent=_number(data.get("risk_percent", 1.0), where, "risk_percent", 0, MAX_RISK_PERCENT),
         max_daily_loss_percent=_number(data.get("max_daily_loss_percent", 3.0), where,
-                                       "max_daily_loss_percent", 0, MAX_DAILY_LOSS_PERCENT),
+                                       "max_daily_loss_percent", 0, MAX_DAILY_LOSS_PERCENT, zero_is_off=True),
         max_open_positions=positions,
     )
 

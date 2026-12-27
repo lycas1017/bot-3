@@ -273,8 +273,8 @@ class Rules:
     commission: float = 0.0           # per lot for entry and exit
     delay_bars: int = 0               # the entry is executed this many bars later
     weekend: bool = True
-    rollover: bool = True
-    news: bool = True
+    rollover: bool = config.ROLLOVER_GUARD
+    news: bool = config.NEWS_GUARD
 
 
 AI_RULES = Rules(min_gap_seconds=int(0.75 * H1))
@@ -455,7 +455,7 @@ def simulate(market, entries, rules=AI_RULES, max_delay=config.MAX_SIGNAL_DELAY_
             out.skipped["limit of trades for the day"] += 1
             continue
         change = (out.balance - day_start[utc_day]) / day_start[utc_day] * 100
-        if change <= -rules.daily_loss_percent:
+        if 0 < rules.daily_loss_percent <= -change:
             out.skipped["daily loss limit"] += 1
             continue
         if change >= rules.daily_goal_percent > 0:

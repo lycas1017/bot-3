@@ -364,7 +364,7 @@ class Summary(unittest.TestCase):
     def test_journal_stats(self):
         s = self.summary()
         self.assertEqual(s["skips"], {"rollover": 1, "spread": 1, "cost": 0, "daily_cap": 0, "lot": 0,
-                                      "news": 0, "brake": 0,  # 8 Dec: + the news pause and the brake
+                                      "news": 0,  # 8 Dec: + the news pause
                                   "weekend": 0, "stops": 0})  # 10 Dec: + Friday evening, stop too close
         self.assertEqual(s["orders"]["rejected"], 1)
         self.assertIn("10027", s["orders"]["last_problem"])

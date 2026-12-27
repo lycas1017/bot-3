@@ -397,7 +397,7 @@ class TelegramCopier(threading.Thread):
 
     def execute(self, post, sig) -> dict:
         import MetaTrader5 as mt5
-        from trading_core import account_lock, brake_block, send_order, stop_requested
+        from trading_core import account_lock, send_order, stop_requested
 
         def skip(text, status="skipped", plan=None):
             self._journal(post, sig, status, text, plan)
@@ -429,10 +429,6 @@ class TelegramCopier(threading.Thread):
             return skip(why)
         if s.risk.daily_loss_limit_hit():
             return skip(f"the daily loss limit is reached ({s.risk.max_daily_loss_percent}%)", plan=plan)
-        info = mt5.account_info()
-        brake = brake_block((s.account_key(), float(info.equity)) if info is not None else None)
-        if brake is not None:
-            return skip(brake.text, plan=plan)
         try:
             with account_lock(s.account_key()):
                 positions = mt5.positions_get(symbol=s.symbol)

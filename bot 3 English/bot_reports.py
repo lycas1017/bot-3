@@ -4,7 +4,7 @@ bot_reports.py
 8 Dec: The reports the bot writes by itself (without Claude), and the weekly check of the robots.
 
   Morning (MORNING_REPORT_TIME, weekdays): yesterday's result, the open trades, today's important news
-      (the pauses), the checks (Algo Trading, charger, the brake).
+      (the pauses), the checks (Algo Trading, charger).
   Evening (EVENING_REPORT_TIME, weekdays): today's trades by session (Asia, London, New York) against the
       average from the check on history (replay_expectations.json), the best and the worst trade.
   Friday (WEEKLY_REPORT_TIME): the week by robot, session and hour, Sharpe and maximum drawdown, the losing trades.
@@ -352,11 +352,6 @@ class Reporter:
             bits.append(f"ON BATTERY {p.get('pct')}%: plug the charger in")
         elif p.get("ac"):
             bits.append("charger in")
-        b = eng.brake_info()
-        for broker, a in b.get("accounts", {}).items():
-            bits.append(f"{'MT5' if broker == 'mt5' else 'Alpaca'} {a['drop']:.1f}% below peak (brake at {b['percent']:g}%)")
-        if b.get("tripped"):
-            bits.append("DRAWDOWN BRAKE ON: tap Resume on the phone")
         st = eng.news.status(eng.now())
         if st.get("failing_hours", 0) >= 12:
             bits.append("news calendar not updating: using the saved one / built-in Fed and jobs dates")
@@ -376,7 +371,8 @@ class Reporter:
         if news:
             before = cfg("NEWS_PAUSE_BEFORE_MINUTES", 10)
             after = cfg("NEWS_PAUSE_AFTER_MINUTES", 20)
-            lines.append(f"Big news today (no new trades {before} min before to {after} min after): " +
+            pause = f" (no new trades {before} min before to {after} min after)" if cfg("NEWS_GUARD", True) else ""
+            lines.append(f"Big news today{pause}: " +
                          "; ".join(f"{datetime.fromtimestamp(e['ts']):%H:%M} {e['country']} {e['title']}" for e in news) + ".")
         else:
             lines.append("Big news today: none on the calendar.")

@@ -1,6 +1,6 @@
 """
 8 Dec: the new parts: the London session (24/5), the news pause, the limit on related markets, the
-emergency brake, the battery, the notifications, the reports and moving the daily restart.
+battery, the notifications, the reports and moving the daily restart.
 """
 import json
 import os
@@ -120,6 +120,7 @@ FF = [
 ]
 
 
+@mock.patch.object(config, "NEWS_GUARD", True)  # 27 Dec: off in config.py
 class News(TmpLogs):
     def guard(self, now, rows=FF, fetch=True):
         g = news_guard.NewsGuard(now_fn=lambda: now, fetch=fetch, opener=lambda url: json.dumps(rows))
@@ -174,6 +175,7 @@ class News(TmpLogs):
         self.assertIn("news pause", eng.news.reason(now, eng.workers[0].market))
 
 
+@mock.patch.object(config, "NEWS_GUARD", True)  # 27 Dec: off in config.py
 class AiBotNews(TmpLogs):
     def test_ai_bot_reads_the_city_calendar_and_pauses(self):
         import trading_core
@@ -326,59 +328,6 @@ class Benched(TmpLogs):
         self.assertIn("benched", w.status_text)
 
 
-# ---------- the emergency brake ----------
-class Brake(TmpLogs):
-    def setUp(self):
-        super().setUp()
-        self.now = [ts(2026, 12, 8, 15)]
-        fake.reset(server_time=self.now[0] + 7200)
-        self.eng = city_bot.CityEngine(now_fn=lambda: self.now[0], specs=Exposure.SPEC[:1],
-                                       mt5_spec={"mode": "live", "terminal": None}, power_fn=None)
-        m = self.eng.mt5
-        m.ok, m.login, m.server, m.equity = True, 1, "Demo", 100000.0
-        self.notes = mock.patch.object(city_bot, "notify")
-        self.notify = self.notes.start()
-        self.addCleanup(self.notes.stop)
-
-    def test_trips_at_ten_percent_below_the_peak_and_waits_for_resume(self):
-        eng, w = self.eng, self.eng.workers[0]
-        with mock.patch.object(eng.mt5, "all_positions", return_value=[]):
-            eng.brake_guard(self.now[0])
-            eng.mt5.equity = 104000.0
-            eng.brake_guard(self.now[0])
-            w.pos = {"kind": "mt5", "side": 1, "opened": self.now[0] - 300}
-            eng.mt5.equity = 93700.0          # 9.9% below the peak of 104000
-            eng.brake_guard(self.now[0])
-            self.assertFalse(eng.brake_tripped("mt5"))
-            eng.mt5.equity = 93500.0          # 10.1%
-            eng.brake_guard(self.now[0])
-        self.assertTrue(eng.brake_tripped("mt5"))
-        self.assertEqual(w.pos["flatten"], "brake")
-        self.assertEqual(w.exit_reason(self.now[0], ss.market_clock(self.now[0]), False), "brake")
-        self.assertTrue(self.notify.called)
-        saved = json.load(open(os.path.join(self.tmp, "brake.json"), encoding="utf-8"))
-        self.assertIn("mt5", saved["tripped"])
-        # the AI bot stops too: it reads the same file
-        import trading_core
-        self.assertEqual(trading_core.extra_entry_block("XAUUSD", now=self.now[0]).reason, "brake")
-        # "Continue" from the phone
-        self.now[0] += 60
-        with open(city_bot.CONTROL_FILE, "w", encoding="utf-8") as f:
-            json.dump({"brake_resume": self.now[0]}, f)
-        eng.read_control()
-        self.assertFalse(eng.brake_tripped("mt5"))
-        self.assertEqual(eng.brake["peak"][f"mt5:{eng.mt5.account_key}"], 93500.0)
-
-    def test_brake_closes_the_ai_bot_too(self):
-        ai = SimpleNamespace(magic=int(config.MAGIC_NUMBER), symbol="XAUUSD", type=0, ticket=7)
-        with mock.patch.object(self.eng.mt5, "all_positions", return_value=[ai]), \
-                mock.patch.object(self.eng.mt5, "close", return_value={"status": "done"}) as close:
-            self.eng.brake_guard(self.now[0])
-            self.eng.mt5.equity = 80000.0
-            self.eng.brake_guard(self.now[0])
-        close.assert_called_once()
-
-
 class Battery(TmpLogs):
     def test_low_battery_closes_options_and_holds_entries(self):
         now = ts(2026, 12, 8, 16)
@@ -462,7 +411,6 @@ class Reports(TmpLogs):
 
     def test_reports_go_out_once_at_their_time(self):
         eng = SimpleNamespace(mt5=None, workers=[], power={"ac": True}, now=lambda: 0,
-                              brake_info=lambda: {"accounts": {}, "percent": 10, "tripped": {}},
                               news=SimpleNamespace(upcoming=lambda *a, **k: [], status=lambda now: {}),
                               load_days=lambda: [])
         r = bot_reports.Reporter(eng)

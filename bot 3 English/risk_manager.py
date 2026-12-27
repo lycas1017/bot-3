@@ -148,6 +148,8 @@ class RiskManager:
         if account is None:
             return True  # no connection -> it is safer not to trade
         self._refresh_day(account.equity)
+        if self.max_daily_loss_percent <= 0:  # 27 Dec: 0 = no daily limit
+            return False
         if self._invalid_state_day is not None:
             return True
         if not self._day_start_equity or self._day_start_equity <= 0:
