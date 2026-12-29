@@ -241,6 +241,30 @@ def london_clock(now_ts, open_utc=LONDON_OPEN_UTC) -> Clock:
     return Clock("after" if today.trading else "closed", today, london_session(d, open_utc).open_ts, int(now_ts))
 
 
+# ---------- the night session (30 Dec): from the New York close to Tokyo ----------
+def night_session(day, now_ts, metal=False, calendar=None) -> Session:
+    """From the close in New York (16:00 there, 23:00 in Sofia) to 00:00 UTC (02:00 in Sofia) on the date day.
+    Monday to Thursday: on Friday the market closes for the weekend. Not on US holidays, early closes and the evening
+    before Christmas and New Year. Metals do not trade from 17:00 to 18:00 in New York, so theirs has two parts, and
+    everything is closed before the pause; now_ts says which part."""
+    us, nxt = session_for(day, calendar), day + timedelta(days=1)
+    if day.weekday() > 3 or not us.trading or us.early or (nxt.month, nxt.day) in ASIA_GOLD_CLOSED:
+        return Session(day, False, holiday=us.holiday or "no night session", kind="night")
+    o, c = us.close_ts, int(datetime(nxt.year, nxt.month, nxt.day, tzinfo=timezone.utc).timestamp())
+    if metal:
+        stop, again = (int(et_to_utc(day, h, 0).timestamp()) for h in (17, 18))
+        o, c = (o, stop) if now_ts < again else (again, c)
+    return Session(day, True, o, c, kind="night")
+
+
+def night_clock(now_ts, metal=False, calendar=None) -> Clock:
+    """Like asia_clock, but for the night session. After it Tokyo opens."""
+    today = night_session(utc_date(now_ts), now_ts, metal, calendar)
+    state = ("closed" if not today.trading else "pre" if now_ts < today.open_ts else
+             "open" if now_ts < today.close_ts else "after")
+    return Clock(state, today, today.open_ts if state == "pre" else asia_clock(now_ts).next_open_ts, int(now_ts))
+
+
 # ---------- the 369 session (24 Dec): the three 90-minute triples of London, New York morning and afternoon ----------
 def f369_session(day, calendar=None) -> Session:
     """02:30 - 16:00 in New York (09:30 - 23:00 in Sofia). On a US holiday and when the stock exchange closes
@@ -270,7 +294,7 @@ def f369_clock(now_ts, calendar=None) -> Clock:
 
 def session_day(ts, kind="us") -> date:
     """The day of the session that ts is in: the date in New York (US) or in UTC (the Asian and London ones)."""
-    return utc_date(ts) if kind in ("asia", "london") else ny_date(datetime.fromtimestamp(ts, tz=timezone.utc))
+    return utc_date(ts) if kind in ("asia", "london", "night") else ny_date(datetime.fromtimestamp(ts, tz=timezone.utc))
 
 
 # ---------- bars and indicators ----------

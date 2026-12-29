@@ -31,6 +31,7 @@ from datetime import date, datetime, timedelta, timezone
 import bot_reports
 import config
 import news_guard
+from committee import Committee
 import scalp_strategies as ss
 from notifier import notify
 from phone_status import write_json_atomic
@@ -48,13 +49,6 @@ CONTROL_FILE = os.path.join(config.LOG_DIR, "city_control.json")
 MARKETS_FILE = os.path.join(config.LOG_DIR, "city_markets.json")
 FIX_FILE = os.path.join(config.LOG_DIR, "city_fix.json")  # a one-time correction that comes with an update
 LOG_FILE = os.path.join(config.LOG_DIR, "city_bot.log")
-BRAKE_FILE = None  # 8 Dec: the emergency brake, logs/brake.json (the AI bot reads it too); None = in config.LOG_DIR
-
-
-def brake_path():
-    return BRAKE_FILE or os.path.join(config.LOG_DIR, "brake.json")
-
-
 INSTANCE_LOCK = "city_instance.lck"
 COLORS = ["#22d3ee", "#e879f9", "#a3e635", "#fbbf24", "#a78bfa", "#f472b6", "#2dd4bf", "#fb923c", "#38bdf8",
           "#fb7185", "#facc15", "#4ade80"]
@@ -63,13 +57,12 @@ TRADE_HEADER = ["Date (New York)", "Robot", "Strategy", "Market", "Mode", "Direc
 EXIT_TEXT = {"tp": "target (TP)", "sl": "stop (SL)", "invalid": "the setup faded", "time": "too long in the trade",
              "eod": "end of the session", "stop": "the city stopped", "server": "SL/TP at the broker",
              "gone": "closed outside the bot", "user": "from the phone", "lock": "locked profit",
-             "goal": "session goal (locked)", "brake": "emergency brake (drop from the peak)",
-             "battery": "the battery is running out"}
+             "goal": "session goal (locked)", "battery": "the battery is running out"}
 # The thoughts and signs in the city are as in the clip (short); the CSV has the fuller texts above.
 EXIT_EN = {"tp": "target hit", "sl": "stop hit", "invalid": "setup faded", "time": "too long in trade",
            "eod": "closing bell", "stop": "city stopped", "server": "closed at the broker", "gone": "closed outside the bot",
            "user": "closed from the phone", "lock": "profit locked", "goal": "session goal locked",
-           "brake": "drawdown brake", "battery": "battery running out"}
+           "battery": "battery running out"}
 SIM_KINDS = ("mt5sim", "optsim")
 LEGACY_EXIT_BUFFER_ATR = 0.10  # the exit of the 27 Nov version (one bar back): only for the old trades
 STRAT_SHORT = {"vwap": "VWAP", "ema50": "TREND", "orb": "ORB", "f369": "369"}
@@ -184,6 +177,7 @@ class Worker:
         self.strategy = spec["strategy"]
         self.broker = spec["broker"]  # "mt5" | "options"
         self.magic = spec.get("magic")
+        self.helper_of = spec.get("helper_of")  # 30 Dec: the robot whose trades it joins (config.CITY_HELPERS)
         self.optional = bool(spec.get("optional"))
         self.color = spec.get("color") or COLORS[index % len(COLORS)]
         self.underlying = spec.get("underlying")
@@ -225,18 +219,32 @@ class Worker:
         return self.broker == "mt5" and "london" in self.sessions and bool(cfg("CITY_LONDON", True))
 
     @property
+    def night(self):
+        """30 Dec: from the New York close to Tokyo (23:00 - 02:00 in Sofia)."""
+        return self.broker == "mt5" and "night" in self.sessions
+
+    @property
+    def metal(self):
+        return str(self.market).upper().startswith(("XAU", "XAG", "XPT", "XPD", "GOLD", "SILVER"))
+
+    def leader_entered(self, side, now):
+        """A helper enters only together with its robot: it has just opened a trade in the same direction."""
+        p = next((w.pos for w in self.engine.workers if w.name == self.helper_of), None)
+        return bool(p) and p["side"] == side and 0 <= now - p["opened"] < 60
+
+    @property
     def sessions(self):
         """4 Dec: which sessions the robot trades in ("asia", "london", "us"); "asia" and "us" by default."""
         return tuple(self.spec.get("sessions") or ("asia", "us"))
 
     def sessions_text(self):
-        names = {"asia": "Asia", "london": "London", "us": "New York", "f369": "London + New York"}
+        names = {"asia": "Asia", "london": "London", "us": "New York", "night": "Night", "f369": "London + New York"}
         return " + ".join(names.get(k, k) for k in self.sessions)
 
     @staticmethod
     def orb_key(side, kind):
         """The day's breakout: separate for every session (Asian, London, US; the old records are just the side)."""
-        return f"{kind}{side}" if kind in ("asia", "london") else side
+        return f"{kind}{side}" if kind in ("asia", "london", "night") else side
 
     # ---------- day ----------
     def reset_day(self, day):
@@ -452,6 +460,10 @@ class Worker:
         self.reading = self.read(bars, sess, now)
         self.bars_tail = ss.closed_bars(bars, now)[-90:]
         new_bar = bool(self.reading.t) and self.reading.t != self.last_bar
+        if self.broker == "mt5":
+            self.engine.committee.refresh_h1(self.market, self.symbol, now)
+            if new_bar:
+                self.engine.committee.vote(self.market, self.strategy, self.reading.signal, now)
         if new_bar:
             self.last_bar = self.reading.t
             if sess.trading and sess.open_ts <= now < sess.close_ts and not self.clocked_out:
@@ -572,10 +584,12 @@ class Worker:
             reason = "this robot trades only in Asia" if self.sessions == ("asia",) else "not in this session"
         elif not ok:
             reason = ("market not open" if not sess.trading or now < sess.open_ts else
-                      f"entries start at {(local_hhmm if sess.kind in ('asia', 'london') else et_hhmm)(sess.open_ts + start_min * 60)}"
+                      f"entries start at {(local_hhmm if sess.kind in ('asia', 'london', 'night') else et_hhmm)(sess.open_ts + start_min * 60)}"
                       if now < sess.open_ts + start_min * 60 else "no new trades near the close")
         elif self.paused:
             reason = "paused from the phone"
+        elif self.helper_of and not self.leader_entered(side, now):
+            reason = f"enters only together with {self.helper_of}"
         elif not self.live and not cfg("CITY_ALLOW_SIMULATION", False):
             reason = (self.engine.live_reason(self.broker) or self.engine.symbol_block(self)
                       or "simulation is disabled")
@@ -593,8 +607,6 @@ class Worker:
             reason = "city loss limit hit"
         elif self.engine.session_lock:
             reason = self.engine.session_lock_text()
-        elif self.live and self.engine.brake_tripped(self.broker):  # 24 Dec: the simulation does not touch the account
-            reason = "drawdown brake: paused until you tap Resume on the phone"
         elif self.engine.battery_hold:
             reason = "battery almost empty: no new trades until the charger is in"
         elif not self.engine.broker_ok(self.broker):
@@ -603,6 +615,8 @@ class Worker:
             reason = news  # 8 Dec: a pause around important news
         elif (self.live or not self.separate_test) and (crowd := self.engine.exposure_block(self, side)):
             reason = crowd  # 8 Dec: no stacking in related markets
+        elif self.broker == "mt5" and (vote := self.engine.committee.block(self.market, self.strategy, side, now)):
+            reason = vote  # 27 Dec: the strategies vote together (committee.py)
         self._peak = 0.0
         if reason:
             if reason not in ("done for today", "paused from the phone", "trade limit for today",
@@ -663,8 +677,6 @@ class Worker:
                "best": entry, "ref": self._ref(side), "seen": now, "u_entry": entry, "sess": sess_kind,
                "why_in": self.entry_reason(side)}
         if self.live:
-            if self.engine.brake_tripped(self.broker):  # second check, right before the order
-                return
             blk = desk.trade_block(self.symbol, side)
             if blk:
                 self.think(f"{word} signal skipped: {blk}", now, "skip")
@@ -794,8 +806,8 @@ class Worker:
         """legacy=True: the rules of the 27 Nov version (no locking, exit on one bar back
         by 0.10 ATR), for recalculating the trades it opened."""
         p, sess = p or self.pos, clock.today
-        if p.get("sess") in ("asia", "london") and sess.kind != p.get("sess"):
-            sess = self.engine.kind_clock(p["sess"], now).today  # an Asian/London trade: the end of its own session applies
+        if p.get("sess") in ("asia", "london", "night") and sess.kind != p.get("sess"):
+            sess = self.engine.kind_clock(p["sess"], now, self).today  # an Asian/London trade: the end of its own session applies
         opened_day = ss.session_day(p["opened"], sess.kind)
         if sess.trading and now >= sess.open_ts:
             # Everything is closed before the close; a position from an earlier day, right at the open.
@@ -805,8 +817,8 @@ class Worker:
             return "stop"
         if p.get("flatten") == "goal":
             return "goal"  # 4 Dec: the session reached its goal, the profit is taken
-        if p.get("flatten") in ("brake", "battery"):
-            return p["flatten"]  # 8 Dec: the emergency brake / the battery is running out
+        if p.get("flatten") == "battery":
+            return "battery"  # 8 Dec: the battery is running out
         if p.get("flatten"):
             return "user"
         if p["kind"] in ("option", "optsim") and p.get("entry"):
@@ -1018,6 +1030,8 @@ class Worker:
             s = self.engine.asia_clock(p["opened"]).today
         elif p.get("sess") == "london":
             s = ss.london_session(ss.utc_date(p["opened"]))
+        elif p.get("sess") == "night":
+            s = self.engine.kind_clock("night", p["opened"], self).today
         else:
             day = ss.ny_date(datetime.fromtimestamp(p["opened"], tz=timezone.utc))
             s = (ss.f369_session if p.get("sess") == "f369" else ss.session_for)(day, self.engine.calendar or None)
@@ -1417,6 +1431,7 @@ class CityEngine:
         self.now = now_fn
         self.power_fn = power_fn
         self.power, self._power_next, self._power_low = None, 0.0, set()
+        self.committee = Committee()
         self._blocks_noted = set()  # (symbol, day): we already said that the broker does not trade the symbol
         self.alive_ts, self._alive_key, self.asleep = None, None, {}
         self.workers = [make_worker(s, i, self)
@@ -1457,10 +1472,8 @@ class CityEngine:
         self._adopted = False
         self.markets_dirty, self.markets_rev, self._markets_key = True, 0, None
         self._repair_done, self._repair_t0 = False, None
-        # 8 Dec: the news (news_guard.py), the emergency brake, the battery
+        # 8 Dec: the news (news_guard.py), the battery
         self.news = news_guard.NewsGuard(now_fn=now_fn, fetch=bool(cfg("NEWS_FETCH", True)), logger=log)
-        self.brake = self.load_brake()
-        self._brake_saved = 0.0
         self.battery_hold = False
         self.benched = {}  # 8 Dec: the robots paused because they were losing (city_control.json "benched")
         self._unhealthy_since = 0.0
@@ -1836,6 +1849,8 @@ class CityEngine:
             near = self.asia_window(now) is not None
         if not near and any(w.london for w in self.workers):  # 8 Dec: the London session
             near = self.london_window(now) is not None
+        if not near and any(w.night for w in self.workers):
+            near = ss.night_clock(now, calendar=self.calendar or None).is_open
         if not near and any(w.strategy == "f369" for w in self.workers):  # 24.12
             day = ss.f369_clock(now, self.calendar or None).today
             near = day.trading and day.open_ts - 3600 <= now < day.close_ts + 600
@@ -1886,7 +1901,8 @@ class CityEngine:
             a = self.asia_clock(opened).today  # opened in the Asian session: the end of that session applies
             lo = ss.london_session(ss.utc_date(opened))
             sess = ("f369" if w.strategy == "f369" else "london" if w.london and lo.trading and lo.open_ts <= opened < lo.close_ts else
-                    "asia" if w.asia and a.trading and a.open_ts <= opened < a.close_ts else "us")
+                    "asia" if w.asia and a.trading and a.open_ts <= opened < a.close_ts else
+                    "night" if w.night and self.kind_clock("night", opened, w).is_open else "us")
             w.pos = {"kind": "mt5", "ticket": p.ticket, "symbol": p.symbol, "side": side, "lot": float(p.volume),
                      "entry": float(p.price_open), "sl": float(p.sl), "tp": float(p.tp), "now": float(p.price_current),
                      "pnl": float(p.profit), "opened": opened, "sess": sess}
@@ -1935,7 +1951,9 @@ class CityEngine:
             return lo
         return None
 
-    def kind_clock(self, kind, now):
+    def kind_clock(self, kind, now, w=None):
+        if kind == "night":
+            return ss.night_clock(now, bool(w and w.metal), self.calendar or None)
         return ss.london_clock(now) if kind == "london" else self.asia_clock(now)
 
     def clock_for(self, w, now, clock):
@@ -1954,6 +1972,10 @@ class CityEngine:
             lo = self.london_window(now)
             if lo is not None:
                 cands.append(lo)
+        if w.night:
+            n = self.kind_clock("night", now, w)
+            if n.is_open:
+                return n
         if "us" in w.sessions:
             cands.append(clock)
         for c in cands:
@@ -2194,9 +2216,6 @@ class CityEngine:
                 ctl = json.load(f)
         except (OSError, ValueError):
             return
-        resume = float(ctl.get("brake_resume") or 0)
-        if resume and any(resume > float(v.get("at") or 0) for v in self.brake["tripped"].values()):
-            self.brake_resume(resume)
         try:
             resume_mt5 = max(0.0, float(ctl.get("resume_mt5") or 0))
         except (TypeError, ValueError):
@@ -2300,7 +2319,7 @@ class CityEngine:
                 continue  # the hours are part of the strategy itself
             want = over.get(w.id)
             if isinstance(want, list):
-                want = [k for k in ("asia", "london", "us") if k in want]
+                want = [k for k in ("asia", "london", "us", "night") if k in want]
             else:
                 want = list(w.base_sessions)
             if want and tuple(want) != w.sessions:
@@ -2336,6 +2355,10 @@ class CityEngine:
             lo = ss.london_clock(now)
             if lo.today.trading and lo.today.open_ts <= now < lo.today.close_ts:
                 return f"london:{lo.today.day}", lo.today.open_ts
+        if any(w.night for w in self.workers):
+            n = self.kind_clock("night", now)
+            if n.is_open:
+                return f"night:{n.today.day}", n.today.open_ts
         if any(w.asia for w in self.workers):
             a = self.asia_window(now)
             if a is not None and a.today.trading:
@@ -2492,132 +2515,22 @@ class CityEngine:
                 return f"{n} trades already bet on {cur} going {'up' if sgn > 0 else 'down'}"
         return ""
 
-    # ---------- 8 Dec: emergency brake on a drop from the peak ----------
-    def load_brake(self):
-        try:
-            with open(brake_path(), encoding="utf-8") as f:
-                d = json.load(f)
-        except (OSError, ValueError):
-            d = {}
-        return {"version": 1, "peak": dict(d.get("peak") or {}), "tripped": dict(d.get("tripped") or {})}
-
-    def save_brake(self):
-        try:
-            write_json_atomic(brake_path(), self.brake)
-            self._brake_saved = self.now()
-        except OSError as e:
-            log.warning(f"brake.json was not written ({e}).")
-
-    def brake_tripped(self, broker):
-        return bool(self.brake["tripped"].get(broker))
-
-    def brake_equity(self, broker):
-        """(account key, equity) or (None, None)."""
-        if broker == "mt5":
-            if self.mt5 and self.mt5.ok and self.mt5.login and self.mt5.equity:
-                return f"mt5:{self.mt5.account_key}", float(self.mt5.equity)
-            return None, None
-        if self.alpaca_state == "ok" and self.alpaca_equity:
-            return "alpaca", float(self.alpaca_equity)
-        return None, None
-
-    def brake_guard(self, now):
-        """If the equity falls BRAKE_DRAWDOWN_PERCENT below its highest value, all of the bots' trades in this
-        account are closed and no new ones open until you press "Continue" on the phone (a stop until reviewed)."""
-        pct = float(cfg("BRAKE_DRAWDOWN_PERCENT", 10.0) or 0)
-        if pct <= 0:
-            return
-        dirty = False
-        for broker in ("mt5", "options"):
-            if not any(w.broker == broker for w in self.workers):
-                continue
-            key, eq = self.brake_equity(broker)
-            if key is None:
-                continue
-            peak = self.brake["peak"].get(key)
-            if peak is None or eq > peak:
-                if peak is None or eq > peak * 1.001 or now - self._brake_saved > 300:
-                    dirty = True
-                self.brake["peak"][key] = eq
-                continue
-            if self.brake_tripped(broker) or eq > peak * (1 - pct / 100):
-                continue
-            self.brake["tripped"][broker] = {"at": now, "equity": round(eq, 2), "peak": round(peak, 2), "key": key}
-            dirty = True
-            for w in self.workers:
-                if (w.broker == broker and w.pos and w.pos.get("state") != "pending"
-                        and w.pos.get("kind") not in SIM_KINDS):
-                    w.pos["flatten"] = "brake"
-            closed = self.close_other_bots() if broker == "mt5" else 0
-            manual = self.manual_positions() if broker == "mt5" else []
-            drop = (peak - eq) / peak * 100
-            name = "MT5" if broker == "mt5" else "Alpaca"
-            log.warning(f"EMERGENCY BRAKE ({name}): the equity {eq:,.2f} is {drop:.1f}% below the peak {peak:,.2f}. "
-                        f"All trades are being closed (and {closed} of the AI bot/Telegram), no new ones until "
-                        "'Continue' on the phone."
-                        + (f" Opened by hand: {len(manual)} - the bot does NOT close those." if manual else ""))
-            self.event(f"Drawdown brake ({name}): equity {drop:.1f}% below its peak · everything closed · "
-                       "tap Resume on the phone to trade again", "stop", act="halt")
-            notify(f"DRAWDOWN BRAKE ({name}): equity {eq:,.0f} is {drop:.1f}% below the peak {peak:,.0f}. All bot trades "
-                   "were closed and trading is paused. "
-                   + (f"{len(manual)} position{'s' if len(manual) != 1 else ''} opened by hand "
-                      f"({sum(p.profit for p in manual):+,.0f}) stay open: close them yourself in MT5 if you want to. "
-                      if manual else "")
-                   + "Open the phone page and tap Resume when you have checked it.")
-        if dirty:
-            self.save_brake()
-
-    def manual_positions(self):
-        """Positions that were not opened by a bot: the brake counts them in the equity but does not close them."""
-        bots = {int(config.MAGIC_NUMBER), *config.other_bot_magics()} | {int(w.magic) for w in self.workers if w.magic}
-        return [p for p in self.mt5.all_positions() or [] if int(getattr(p, "magic", 0) or 0) not in bots]
-
-    def close_other_bots(self):
-        """The brake in MT5: closes the AI bot's and Telegram's positions too (they stop themselves by brake.json)."""
-        n = 0
-        others = {int(config.MAGIC_NUMBER), int(getattr(config, "TELEGRAM_MAGIC", 0) or 0)}
-        for p in self.mt5.all_positions() or []:
-            if getattr(p, "magic", 0) in others:
-                res = self.mt5.close(p, "brake")
-                if res.get("status") == "done":
-                    n += 1
-                else:
-                    log.warning(f"Brake: position {p.ticket} was not closed ({res.get('text')}).")
-        return n
-
-    def brake_resume(self, ts):
-        """'Continue' from the phone: today's equity becomes the peak and trading goes on."""
-        for broker in list(self.brake["tripped"]):
-            if ts > float(self.brake["tripped"][broker].get("at") or 0):
-                key, eq = self.brake_equity(broker)
-                if key:
-                    self.brake["peak"][key] = eq
-                self.brake["tripped"].pop(broker, None)
-                log.info(f"The emergency brake ({broker}) was released from the phone: trading goes on.")
-                self.event("Drawdown brake released from the phone · trading again", "info", act="halt")
-        self.save_brake()
-
-    def brake_info(self):
-        pct = float(cfg("BRAKE_DRAWDOWN_PERCENT", 10.0) or 0)
-        out = {"percent": pct, "tripped": self.brake["tripped"], "accounts": {}}
-        for broker in ("mt5", "options"):
-            key, eq = self.brake_equity(broker)
-            peak = self.brake["peak"].get(key) if key else None
-            if key and peak:
-                out["accounts"][broker] = {"equity": round(eq, 2), "peak": round(peak, 2),
-                                           "drop": round((peak - eq) / peak * 100, 2),
-                                           "floor": round(peak * (1 - pct / 100), 2)}
-        return out
-
     # ---------- a guard for the whole city ----------
     def city_guard(self):
+        percent = float(cfg("CITY_TOTAL_MAX_LOSS_PERCENT", 2.0) or 0)
+        if percent <= 0:  # 27 Dec: 0 = no limit; a stop from before it was turned off is over too
+            self.halted = {}
+            for w in self.workers:
+                if w.clocked_out == "city":
+                    w.clocked_out = None
+            return
         for broker in ("mt5", "options"):
             ws = [w for w in self.workers if w.broker == broker]
             if not ws or self.halted.get(broker):
                 continue
             total = sum(w.realized + w.unrealized() for w in ws)
             total -= float(self.city_pnl_baseline.get(broker) or 0.0)
-            limit = self.day_equity(broker) * cfg("CITY_TOTAL_MAX_LOSS_PERCENT", 2.0) / 100
+            limit = self.day_equity(broker) * percent / 100
             if total <= -limit:
                 self.halted[broker] = True
                 for w in ws:
@@ -2666,10 +2579,6 @@ class CityEngine:
                     log.exception(f"{w.name}: {e}")
         self.city_guard()
         self.session_guard(now, clock)
-        try:
-            self.brake_guard(now)
-        except Exception as e:  # the brake must not stop trading with an error
-            log.exception(f"The emergency brake: {e}")
         try:
             self.health_check(now, clock)
             self.reporter.tick(now)
@@ -2793,7 +2702,7 @@ class CityEngine:
                        "clocked_out": sum(1 for w in shown if w["clocked_out"] == "goal"), "halted": self.halted},
             # 4 Dec: the test (simulated) trades separately: they do not go into totals or the account
             "session": self.session_info,
-            "news": self.news.status(now), "brake": self.brake_info(),  # 08.12
+            "news": self.news.status(now),  # 8 Dec
             "battery_hold": self.battery_hold,
             "test_totals": {"pnl": round(sum(w["test"]["pnl"] for w in shown), 2),
                             "trades": sum(w["test"]["trades"] for w in shown),

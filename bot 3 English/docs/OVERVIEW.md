@@ -1,7 +1,8 @@
 # How the program is put together
 
 The bot trades through MetaTrader 5 (Windows). It has two parts: the **AI bot** on gold (XAUUSD, hourly bars), which
-sends orders, and **the city**, a group of scalper robots, which at the moment only simulates.
+sends orders, and **the city**, a group of scalper robots. Two of them send orders to the demo account, the others
+only simulate.
 
 ## Processes
 
@@ -26,16 +27,23 @@ sends orders, and **the city**, a group of scalper robots, which at the moment o
 |---|---|
 | Real accounts only watch, unless they are allowed and confirmed with YES | `REAL_ACCOUNTS_ALLOWED`, `accounts.toml` |
 | The main switch: no orders at all | `DRY_RUN` |
-| 1% risk per trade, 3% loss for the day, 1 open position, 6 trades a day | `RISK_PERCENT`, `MAX_DAILY_LOSS_PERCENT`, `MAX_OPEN_POSITIONS`, `MAX_TRADES_PER_DAY` |
-| Around rollover, with a wide spread, with a cost too large for the target | `ROLLOVER_GUARD`, `MAX_SPREAD_MULTIPLE`, `MAX_COST_SHARE_OF_TARGET` |
-| 10 minutes before and 20 minutes after important news | `NEWS_GUARD` |
-| The emergency brake: the equity is 10% below its peak. Only "Continue trading" on the phone releases it | `BRAKE_DRAWDOWN_PERCENT` |
-| The robots of the city do not send orders unless they are on the list (it is empty) | `CITY_LIVE_ALLOWLIST` |
+| 1% risk per trade, 1 open position, 6 trades a day | `RISK_PERCENT`, `MAX_OPEN_POSITIONS`, `MAX_TRADES_PER_DAY` |
+| With a wide spread, with a cost too large for the target | `MAX_SPREAD_MULTIPLE`, `MAX_COST_SHARE_OF_TARGET` |
+| The robots of the city do not send orders unless they are on the list (`GOLD 369` and `GBPUSD 369` are) | `CITY_LIVE_ALLOWLIST` |
 
+Off since 27 Dec, at the owner's request:
+
+| Protection | To turn it on again |
+|---|---|
+| A loss limit for the day | `max_daily_loss_percent` in `accounts.toml`, `CITY_MAX_LOSS_PERCENT`, `CITY_TOTAL_MAX_LOSS_PERCENT` (0 = none) |
+| No trades around rollover (23:45-01:15 in Sofia) | `ROLLOVER_GUARD = True` |
+| No trades from 10 minutes before to 20 minutes after important news | `NEWS_GUARD = True` |
+
+The emergency brake (a stop at 10% below the peak) is no longer in the code: see [`DECISIONS.md`](DECISIONS.md).
 ## Files the bot writes
 
-Everything is in `logs/`. Do not delete `brake.json`, `risk_state_*.json` and `city_state.json`: they hold the peak of the
-emergency brake, the daily limits and the open simulated trades.
+Everything is in `logs/`. Do not delete `risk_state_*.json` and `city_state.json`: they hold the start of the
+day and the open simulated trades.
 
 | File | What it is |
 |---|---|

@@ -4,7 +4,7 @@ bot_reports.py
 8 Dec: The reports the bot writes by itself (without Claude), and the weekly check of the robots.
 
   Morning (MORNING_REPORT_TIME, weekdays): yesterday's result, the open trades, today's important news
-      (the pauses), the checks (Algo Trading, charger, the brake).
+      (the pauses), the checks (Algo Trading, charger).
   Evening (EVENING_REPORT_TIME, weekdays): today's trades by session (Asia, London, New York) against the
       average from the check on history (replay_expectations.json), the best and the worst trade.
   Friday (WEEKLY_REPORT_TIME): the week by robot, session and hour, Sharpe and maximum drawdown, the losing trades.
@@ -32,7 +32,7 @@ def _log_path(override, name):
 
 
 EXPECT_FILE = os.path.join(config.BASE_DIR, "replay_expectations.json")
-SESSION_NAMES = {"asia": "Asia", "london": "London", "us": "New York"}
+SESSION_NAMES = {"asia": "Asia", "london": "London", "us": "New York", "night": "Night"}
 # How the simulated trades are marked in city_trades.csv. The second name is from the rows that the older
 # Bulgarian version wrote: without it they would count as real trades.
 SIM_MODES = ("simulation", "\u0441\u0438\u043c\u0443\u043b\u0430\u0446\u0438\u044f")
@@ -87,6 +87,8 @@ def session_of(t, broker_options=False):
     lo = ss.london_session(d)
     if lo.trading and lo.open_ts <= ts < lo.close_ts:
         return "london"
+    if ss.night_clock(ts).is_open:
+        return "night"
     a = ss.asia_session(d)
     if a.trading and a.open_ts - 3600 <= ts < a.close_ts + 600:
         return "asia"
@@ -177,7 +179,7 @@ def session_vs_replay(trades, expect):
     if opts:
         so = stats(opts)
         lines.append(f"Options (not in the replay): {usd(so['pnl'])} ({so['n']} trades, {so['red_pct']:.0f}% red)")
-    for k in ("asia", "london", "us"):
+    for k in ("asia", "london", "us", "night"):
         ts = by.get(k, [])
         e = exp.get(k)
         if not ts and not e:
@@ -212,7 +214,7 @@ def week_lines(trades, expect, today):
     for t in wk:
         sess[session_of(t)].append(t)
     exp = (expect or {}).get("sessions", {})
-    for k in ("asia", "london", "us"):
+    for k in ("asia", "london", "us", "night"):
         if sess.get(k):
             n_sess = len({t["opened"].date() for t in sess[k]})
             avg = stats(sess[k])["pnl"] / max(1, n_sess)
@@ -352,11 +354,6 @@ class Reporter:
             bits.append(f"ON BATTERY {p.get('pct')}%: plug the charger in")
         elif p.get("ac"):
             bits.append("charger in")
-        b = eng.brake_info()
-        for broker, a in b.get("accounts", {}).items():
-            bits.append(f"{'MT5' if broker == 'mt5' else 'Alpaca'} {a['drop']:.1f}% below peak (brake at {b['percent']:g}%)")
-        if b.get("tripped"):
-            bits.append("DRAWDOWN BRAKE ON: tap Resume on the phone")
         st = eng.news.status(eng.now())
         if st.get("failing_hours", 0) >= 12:
             bits.append("news calendar not updating: using the saved one / built-in Fed and jobs dates")
@@ -376,7 +373,8 @@ class Reporter:
         if news:
             before = cfg("NEWS_PAUSE_BEFORE_MINUTES", 10)
             after = cfg("NEWS_PAUSE_AFTER_MINUTES", 20)
-            lines.append(f"Big news today (no new trades {before} min before to {after} min after): " +
+            pause = f" (no new trades {before} min before to {after} min after)" if cfg("NEWS_GUARD", True) else ""
+            lines.append(f"Big news today{pause}: " +
                          "; ".join(f"{datetime.fromtimestamp(e['ts']):%H:%M} {e['country']} {e['title']}" for e in news) + ".")
         else:
             lines.append("Big news today: none on the calendar.")

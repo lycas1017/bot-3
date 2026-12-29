@@ -8,7 +8,7 @@ The older copy is found by its shortcuts: they have Bulgarian names and lead to 
   1. config.py in the two folders is compared. A difference (for example DRY_RUN) stops the move.
   2. .env, accounts.toml, model.pkl and the phone key are copied while the older bot is still running.
   3. The older bot, its city and its phone server stop (the positions stay), and only then its logs folder is copied:
-     it holds the peak of the emergency brake, the daily limits and the trades.
+     it holds the daily limits and the trades.
   4. The Bulgarian shortcuts are removed, and the start files in the older folder lead here.
 The older folder is not deleted. To go back to it: python install_bot.py in that folder.
 """
@@ -145,7 +145,7 @@ def copy_logs(old, rep):
         os.rename(config.LOG_DIR, kept)
         rep.say(f"The logs that were here are kept in {os.path.basename(kept)}.")
     shutil.copytree(src, config.LOG_DIR, dirs_exist_ok=True, ignore=shutil.ignore_patterns(*NOT_COPIED))
-    rep.say("Copied the logs folder: the emergency brake, the daily limits and the trades go on from where they were.")
+    rep.say("Copied the logs folder: the daily limits and the trades go on from where they were.")
 
 
 def finish(old, folders, link, rep):

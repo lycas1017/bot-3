@@ -73,7 +73,8 @@ STRUCTURE_BREAKOUT_MAX_ENTRY_DEVIATION_ATR = 0.25
 
 # ============ RISK MANAGEMENT ============
 RISK_PERCENT = 1.0             # % of the balance risked on ONE trade
-MAX_DAILY_LOSS_PERCENT = 3.0   # stop trading for the day at this loss
+MAX_DAILY_LOSS_PERCENT = 0     # stop trading for the day at this % loss; 0 = no limit (27 Dec: off at your request,
+                               # it was 3.0). Every account has its own value in accounts.toml.
 MAX_OPEN_POSITIONS = 1         # no stacking/martingale: at most 1 position at a time
 SL_ATR_MULT = 1.5              # Stop Loss = ATR * this number
 TP_ATR_MULT = 3.0              # Take Profit = ATR * this number (RR ≈ 1:2)
@@ -198,7 +199,7 @@ DAILY_REFRESH_TIME = "00:20"
 # Around rollover (17:00 in New York = usually 00:00 in Sofia) brokers widen the spread, and
 # gold stops for about an hour. No new trades from 15 min before to 75 min after it (usually
 # 23:45-01:15 in Sofia). Summer and winter time are worked out automatically. False = no check.
-ROLLOVER_GUARD = True
+ROLLOVER_GUARD = False  # 27 Dec: off at your request (it was True)
 ROLLOVER_SKIP_BEFORE_MINUTES = 15
 ROLLOVER_SKIP_AFTER_MINUTES = 75
 
@@ -227,12 +228,26 @@ REPORTS_DIR = os.path.join(LOG_DIR, "reports")  # the weekly report: CSV by trad
 # Scalper robots in the US stock exchange session (9:30-16:00 New York = 16:30-23:00 in Sofia,
 # on early-close days until 13:00 = 20:00 in Sofia). 1-minute bars; a close above the level = BUY
 # (call), below it = SELL (put). The level is VWAP, the 50 EMA or the range of the first 15 minutes.
-# For now all City candidates are shadow trades. Only the approved IDs in CITY_LIVE_ALLOWLIST
-# can send orders to the demo account. The simulations do not change the MT5 balance.
+# Only the robots in CITY_LIVE_ALLOWLIST send orders, and only to a demo account; all others are shadow trades.
+# The simulations do not change the MT5 balance.
 # The 3D city is on the phone (the "City" button) and on the desktop ("AI Forest - city").
 CITY_ENABLED = True               # False = without the city (the AI bot works as before)
 CITY_ALLOW_SIMULATION = True      # shadow mode records the candidates as virtual trades
-CITY_LIVE_ALLOWLIST = []          # empty = all MT5 City robots are simulated; add only approved IDs
+# 28 Dec: all MT5 robots send orders to the DEMO account at the owner's request (before: gold-369, gbpusd-369).
+# Paused and benched robots stay off. Real accounts stay blocked.
+CITY_LIVE_ALLOWLIST = [
+    "gold-vwap", "gold-trend", "gold-orb", "silver-vwap", "eurusd-orb", "eurusd-vwap",
+    "eurusd-trend", "gbpusd-orb", "gbpusd-vwap", "gbpusd-trend", "usdjpy-orb", "usdjpy-vwap",
+    "usdjpy-trend", "usdchf-orb", "usdchf-vwap", "usdchf-trend", "audusd-orb", "audusd-vwap",
+    "audusd-trend", "nzdusd-orb", "nzdusd-vwap", "nzdusd-trend", "usdcad-orb", "usdcad-vwap",
+    "usdcad-trend", "silver-orb", "silver-trend", "platinum-orb", "platinum-vwap", "platinum-trend",
+    "palladium-orb", "palladium-vwap", "palladium-trend", "qqqm-trend", "qqqm-vwap", "iwm-orb",
+    "qqqm-orb", "voo-vwap", "gold-369", "eurusd-369", "gbpusd-369",
+]
+# 27 Dec: the strategies vote together (committee.py). A robot enters only if at least CITY_VOTE_MIN different
+# strategies agree within the window and outnumber the other side. 0 = off (as before).
+CITY_VOTE_MIN = 2
+CITY_VOTE_WINDOW_MINUTES = 60
 CITY_ALLOW_PAPER_OPTIONS = False  # active orders only to the MT5 demo, not to Alpaca paper
 CITY_LOOP_SECONDS = 5             # how often the robots check
 CITY_RISK_PERCENT = 0.25          # MT5: risk per trade (% of the balance), by the SL (cap)
@@ -248,10 +263,10 @@ CITY_MAX_MARGIN_PERCENT = 5.0     # 4 Dec 07:40: it was 2.0
 # result (closed + open) reaches the goal, the open trades are closed and there are no new ones until the next
 # session: the session ends in the green. At the loss limit: no new trades until the next session. 0 = none.
 CITY_SESSION_TARGET_USD = 3000
-CITY_SESSION_MAX_LOSS_USD = 0  # 10 Dec evening: off at your request (it was 1500). 0.5% per robot and 2% per day remain
+CITY_SESSION_MAX_LOSS_USD = 0  # 10 Dec evening: off at your request (it was 1500)
 CITY_GOAL_PERCENT = 1.50          # daily goal of an MT5 robot: reached = done for today (4 Dec: 1.5, session stop at +3000)
-CITY_MAX_LOSS_PERCENT = 0.50      # daily loss limit of an MT5 robot
-CITY_TOTAL_MAX_LOSS_PERCENT = 2.0  # loss limit for the whole city (MT5 and options separately)
+CITY_MAX_LOSS_PERCENT = 0         # daily loss limit of an MT5 robot; 0 = none (27 Dec: off at your request, it was 0.50)
+CITY_TOTAL_MAX_LOSS_PERCENT = 0   # loss limit for the whole city; 0 = none (27 Dec: off at your request, it was 2.0)
 CITY_MAX_RESUMES_PER_DAY = 1      # 24 Dec: how many times a day the phone button resets the daily limit (0 = unlimited)
 CITY_MAX_TRADES = 20              # most trades per robot per day (4 Dec: 6 -> 20, many small trades)
 CITY_COOLDOWN_MINUTES = 3         # pause after a trade
@@ -288,7 +303,7 @@ CITY_OPTION_LOCK_KEEP = 0.02
 CITY_OPTION_TRAIL = 0.10          # ... and the limit trails 10% below the best result
 CITY_OPTION_MAX_SPREAD = 0.15     # no trade if (ask - bid) is above 15% of the mid price
 CITY_OPTION_GOAL_PERCENT = 1.0    # daily goal of an options robot (% of equity; 4 Dec: 0.5 -> 1.0)
-CITY_OPTION_MAX_LOSS_PERCENT = 0.8
+CITY_OPTION_MAX_LOSS_PERCENT = 0    # 0 = no daily loss limit (27 Dec: off at your request, it was 0.8)
 CITY_OPTION_SIGMA = {"QQQ": 0.22, "SPY": 0.16, "IWM": 0.25}  # only for the simulation without keys
 CITY_SIM_EQUITY = 100000.0        # equity for the simulation without a broker
 # 3 Dec 2026 in the evening (by request: "at least +3000 USD by 23:00 on the demo accounts"): on that date
@@ -304,7 +319,7 @@ if __import__("datetime").date.today().isoformat() == EVENING_PUSH_DAY:
     CITY_OPTION_BUDGET_PERCENT = 5.0    # options: ~5100 USD per trade (2.5 x)
     CITY_OPTION_GOAL_PERCENT = 1.5
     CITY_OPTION_MAX_LOSS_PERCENT = 1.5
-# ============ 8 DEC: 24/5, NEWS, NO STACKING, EMERGENCY BRAKE, REPORTS ============
+# ============ 8 DEC: 24/5, NEWS, NO STACKING, REPORTS ============
 # The London session: 08:00 UTC (10:00 in Sofia) until the New York open (16:30 in Sofia, summer time is worked out
 # automatically). The robots with "london" in "sessions" trade then too. False = without London.
 CITY_LONDON = True
@@ -313,7 +328,7 @@ CITY_LONDON = True
 # for the market's currency (USD for gold, silver and the indexes; USD and EUR for EUR/USD). Applies to the robots and
 # the AI bot. Without internet: the saved calendar; if it is older than NEWS_STALE_DAYS days, the built-in Fed and NFP
 # dates.
-NEWS_GUARD = True
+NEWS_GUARD = False  # 27 Dec: no pause, at your request (it was True); the calendar stays on the phone
 NEWS_FETCH = True
 NEWS_PAUSE_BEFORE_MINUTES = 10
 NEWS_PAUSE_AFTER_MINUTES = 20
@@ -334,9 +349,6 @@ CITY_GROUP_BLOCK_OPPOSITE = True
 # BUY GBPUSD are two bets that the dollar falls: a third one waits). A pair without a group above is a group by
 # itself (never BUY and SELL on one pair at the same time). The metals count in their own group. 0 = no limit.
 CITY_CURRENCY_MAX_SAME = 2
-# Emergency brake: if the account equity falls this many % below its highest value, all of the bots' trades
-# are closed and there are no new ones until you press "Continue trading" on the phone. 0 = no brake.
-BRAKE_DRAWDOWN_PERCENT = 10.0
 # Battery below this % (no charger): the options are closed (they have no stop at the broker, and the laptop will
 # soon fall asleep) and there are no new trades until the charger is plugged in. 0 = without this.
 CITY_BATTERY_HOLD_PERCENT = 12
@@ -464,8 +476,8 @@ CITY_WORKERS = [
     {"name": "VOO VWAP", "strategy": "vwap", "broker": "mt5", "magic": 20260868, "optional": True,
      "symbols": ["VOO", "SPYM", "IVV"], "sessions": ["us"], "max_margin_percent": 30},
     # 24 Dec: 369 Time & Price (strategy_369_detector.py). "compare" = the comparison market for the divergence (SMT);
-    # without it the robot is not shown. The 15-week backtest (docs/BACKTEST_2026-12-24.md) did not prove an edge,
-    # so these robots too only simulate until you add them to CITY_LIVE_ALLOWLIST ("gold-369"...).
+    # without it the robot is not shown. The 15-week backtest (docs/BACKTEST_2026-12-24.md) did not prove an edge.
+    # The ones in CITY_LIVE_ALLOWLIST send orders to the demo account, the others only simulate.
     {"name": "GOLD 369", "strategy": "f369", "broker": "mt5", "symbols": ["XAUUSD", "GOLD"], "gold": True, "optional": True,
      "compare": ["XAGUSD", "SILVER"], "magic": 20260869, "sessions": ["f369"]},
     {"name": "EURUSD 369", "strategy": "f369", "broker": "mt5", "symbols": ["EURUSD"], "optional": True,
@@ -478,6 +490,38 @@ CITY_WORKERS = [
     {"name": "SPY", "strategy": "vwap", "broker": "options", "underlying": "SPY"},
     {"name": "IWM", "strategy": "orb", "broker": "options", "underlying": "IWM"},
 ]
+# 30 Dec (the owner's decision, demo account): the currency and metal robots trade in every hour their market is open.
+# "night" = 23:00-02:00 in Sofia (from the New York close to Tokyo); metals pause while their market is closed (00:00-01:00).
+# The funds (QQQM, IWM, VOO) exist only in the exchange's hours, and the hours of 369 are part of the strategy itself.
+# False = the "sessions" written above, as before.
+CITY_ALL_HOURS = True
+CITY_BASE_WORKERS = CITY_WORKERS  # the robots exactly as written above (the older tests check them)
+if CITY_ALL_HOURS:
+    CITY_WORKERS = [dict(w, asia=True, sessions=["asia", "london", "us", "night"])
+                    if w["broker"] == "mt5" and w["strategy"] != "f369" and not w.get("max_margin_percent") else w
+                    for w in CITY_WORKERS]
+# 30 Dec: one helper for each robot that made money on 28 and 29 Dec: {robot: the helper's magic}. The helper has the
+# same market, strategy and size rule, but its own magic, trades and result. It enters only together with its robot, and
+# the limits on related markets count it as a separate trade. {} = no helpers.
+CITY_HELPERS = {
+    "GOLD ORB": 20260872, "SILVER ORB": 20260873, "EURUSD 369": 20260874, "SILVER VWAP": 20260875,
+    "AUDUSD ORB": 20260876, "USDCHF ORB": 20260877, "QQQM ORB": 20260878, "PALLADIUM VWAP": 20260879,
+    "QQQM TREND": 20260880, "PALLADIUM ORB": 20260881, "PLATINUM ORB": 20260882,
+}
+
+
+def with_helpers(workers, helpers):
+    """Every helper comes right after its robot: the robots are asked in this order, so both enter in the same cycle."""
+    out = []
+    for w in workers:
+        out.append(w)
+        if w["name"] in helpers:
+            out.append(dict(w, name=f"{w['name']} Helper 1", magic=helpers[w["name"]], helper_of=w["name"]))
+    return out
+
+
+CITY_WORKERS = with_helpers(CITY_WORKERS, CITY_HELPERS)
+CITY_LIVE_ALLOWLIST += [f"{name.lower().replace(' ', '-')}-helper-1" for name in CITY_HELPERS]
 CITY_MAGICS = tuple(w["magic"] for w in CITY_WORKERS if w.get("magic"))
 
 

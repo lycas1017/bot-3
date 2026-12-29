@@ -34,7 +34,7 @@ open(os.path.join({old!r}, "ready"), "w").close()
 deadline = time.time() + 30
 while time.time() < deadline and not ({obeys} and os.path.exists(os.path.join({old!r}, "STOP"))):
     time.sleep(0.05)
-with open(os.path.join(config.LOG_DIR, "brake.json"), "w") as f:
+with open(os.path.join(config.LOG_DIR, "risk_state_1.json"), "w") as f:
     f.write('{{"mt5": "written at the very end"}}')
 """
 
@@ -134,7 +134,7 @@ class TakeOver(unittest.TestCase):
         self.assertTrue(take_over.stop(self.old, self.rep))
         p.wait(10)
         take_over.copy_logs(self.old, self.rep)
-        self.assertEqual(json.loads(self.read(self.logs, "brake.json")), {"mt5": "written at the very end"})
+        self.assertEqual(json.loads(self.read(self.logs, "risk_state_1.json")), {"mt5": "written at the very end"})
         self.assertEqual((self.read(self.logs, "city_trades.csv"), self.read(self.logs, "reports/w.csv")), ("trades", "week"))
         self.assertEqual([n for n in os.listdir(self.logs) if n.endswith((".pid", ".lck", ".stop"))], [])
         self.write(self.desk, START, "old shortcut")

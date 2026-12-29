@@ -629,6 +629,11 @@ function renderAccounts() {
       day = (s.equity - s.day_start_equity) / s.day_start_equity;
       cell(grid, "@[Today]", (day > 0 ? "+" : "") + pct(day, 2), tone(day));
     }
+    const mine = s.manual, robots = (data.forest || {}).city_stop || {};
+    if (mine) {  // 28 Dec: the robots and the trades by hand apart
+      if (robots.fresh && known(robots.pnl)) cell(grid, "@[Robots today]", signed(robots.pnl, s.currency), tone(robots.pnl));
+      cell(grid, "@[My trades today]", signed(mine.today.pnl, s.currency), tone(mine.today.pnl));
+    }
     card.append(grid);
     if (day !== null && a.max_daily_loss_percent) {
       const used = Math.max(0, Math.min(1, -day * 100 / a.max_daily_loss_percent));
@@ -659,19 +664,38 @@ function renderAccounts() {
       l1.append(chip(p.side, p.side === "BUY" ? "buy" : "sell"), el("span", "", num(p.volume, 2) + " " + p.symbol),
                 el("span", "pos-pl " + tone(p.profit), signed(p.profit)));
       r.append(l1, el("div", "muted small", price(p.price_open) + " → " + price(p.price_current)
-        + " · SL " + price(p.sl) + " · TP " + price(p.tp) + (p.bot ? " · @[bot]" : " · @[by hand]")));
+        + " · SL " + price(p.sl) + " · TP " + price(p.tp) + " · " + (p.bot ? "@[bot]" : p.magic ? "@[robot]" : "@[by hand]")));
       card.append(r);
     }
+    if (mine) renderManual(mine, s.currency, card);
     box.append(card);
     renderCosts(a, box);
   }
+}
+
+// ---------- trades opened by hand in MT5 (manual_trades.py) ----------
+function renderManual(m, cur, card) {
+  card.append(el("h3", "sub-h", "@[My trades]"));
+  if (!m.rows.length) {
+    card.append(el("p", "muted small", "@[No trades by hand in the last 7 days.]"));
+    return;
+  }
+  for (const x of m.rows.slice(0, 5)) {
+    const r = el("div", "pos"), l1 = el("div", "pos-l1");
+    l1.append(chip(x.side, x.side === "BUY" ? "buy" : "sell"), el("span", "", num(x.volume, 2) + " " + x.symbol),
+              el("span", "pos-pl " + tone(x.pnl), signed(x.pnl)));
+    r.append(l1, el("div", "muted small", price(x.price_open) + " → " + price(x.price_close) + " · " + dayTime(x.closed)));
+    card.append(r);
+  }
+  card.append(el("p", "muted small", "@[Last 7 days:] " + m.week.trades + " " + (m.week.trades === 1 ? "@[trade]" : "@[trades]")
+    + ", " + signed(m.week.pnl, cur) + ". @[They do not count in the result of the robots.]"));
 }
 
 // ---------- execution costs (execution_costs.py) ----------
 const COST_NAMES = {spread: "@[Spread]", slippage: "@[Slippage]", commission: "@[Commission]", swap: "@[Swap]"};
 const COST_LEAK = {spread: "@[the spread]", slippage: "@[the slippage]", commission: "@[the commission]", swap: "@[the swap]"};
 const SKIP_NAMES = {rollover: "@[around midnight (rollover)]", spread: "@[with a wide spread]", cost: "@[with a cost too high for the target]",
-                    daily_cap: "@[above the limit of trades for the day]", lot: "@[with lot 0 (small balance)]", news: "@[because of important news]", brake: "@[because of the emergency brake]",
+                    daily_cap: "@[above the limit of trades for the day]", lot: "@[with lot 0 (small balance)]", news: "@[because of important news]",
                     weekend: "@[on Friday evening (before the weekend)]", stops: "@[with a stop too close to the price]"};
 function known(v) { return v !== null && v !== undefined && isFinite(v); }
 function dayTime(t) {
@@ -871,7 +895,7 @@ function renderMove() {
       + "@[Open it and put it on the home screen instead of this one. Tailscale on the phone must be on.]"), a);
 }
 
-// ---------- 8 Dec: reports and notifications, news, emergency brake, Telegram ----------
+// ---------- 8 Dec: reports and notifications, news, Telegram ----------
 let showAllNotes = false;
 function renderForest() {
   const box = document.getElementById("forest"), f = data && data.forest;
@@ -881,26 +905,12 @@ function renderForest() {
   const head = el("div", "card-head");
   head.append(el("h2", "", "@[Reports and notifications]"));
   box.append(head);
-  const br = f.brake || {};
-  if (br.tripped && Object.keys(br.tripped).length) {
-    const b = el("p", "note warnline", "@[Emergency brake: the equity fell by more than] " + br.percent
-      + "% @[from its peak. All trades of the bots are closed and there are no new ones until you press 'Continue'.]");
-    const btn = el("button", "btn btn-start", "@[Continue trading]");
-    btn.type = "button";
-    btn.addEventListener("click", () => post("brake/resume", {}, "@[Continue trading after the brake?]"));
-    box.append(b, btn);
-  } else if (br.accounts) {
-    const parts = Object.entries(br.accounts).map(([k, a]) => (k === "mt5" ? "MT5" : "Alpaca") + " " + num(a.drop, 1) + "%");
-    if (parts.length) box.append(el("p", "muted", "@[Drop from the peak:] " + parts.join(" · ") + " (@[the brake is at] " + br.percent + "%)."));
-  }
   const cityStop = f.city_stop || {};
   if (cityStop.mt5) {
     const pnl = Number.isFinite(cityStop.pnl) ? " @[The result of City today is] " + signed(cityStop.pnl, "USD") + "." : "";
     const workers = cityStop.max_loss_workers ? " " + cityStop.max_loss_workers + " @[robots with their own limit stay stopped.]" : "";
-    box.append(el("p", "note warnline", "@[The daily limit has stopped MT5 City and is separate from the drawdown brake.]" + pnl + workers));
-    if (br.tripped && br.tripped.mt5) {
-      box.append(el("p", "muted small", "@[First release the active drawdown brake; the daily City stop is separate.]"));
-    } else if (cityStop.fresh && cityStop.kind === "demo" && cityStop.server === "MetaQuotes-Demo") {
+    box.append(el("p", "note warnline", "@[The daily limit has stopped MT5 City.]" + pnl + workers));
+    if (cityStop.fresh && cityStop.kind === "demo" && cityStop.server === "MetaQuotes-Demo") {
       const btn = el("button", "btn btn-start", "@[Allow City MT5 again (demo)]");
       btn.type = "button";
       btn.addEventListener("click", () => post("city/resume", {},
@@ -916,7 +926,7 @@ function renderForest() {
   const nw = f.news || {};
   const nx = (nw.next || []).filter((e) => e.ts > now() - 1800).slice(0, 3);
   box.append(el("p", "muted", nx.length
-    ? "@[Pause for news:] " + nx.map((e) => clock(e.ts) + " " + e.country + " " + e.title).join(" · ")
+    ? (nw.pause === false ? "@[Important news:] " : "@[Pause for news:] ") + nx.map((e) => clock(e.ts) + " " + e.country + " " + e.title).join(" · ")
     : "@[Important news soon: none.]"));
   if (nw.source === "rules") box.append(el("p", "note", "@[The news calendar is not being updated: using the built-in dates of the Fed and NFP.]"));
   const notes = f.notes || [];
@@ -1149,16 +1159,6 @@ class PhoneServer(http.server.ThreadingHTTPServer):
     def city_payload(self):
         return city_payload(self.status())
 
-    def brake_resume(self):
-        """8 Dec: 'Continue' after the emergency brake: the city reads it from city_control.json."""
-        with self.action_lock:
-            ctl = _read_json(CITY_CONTROL) or {}
-            ctl["brake_resume"] = time.time()
-            os.makedirs(config.LOG_DIR, exist_ok=True)
-            write_json_atomic(CITY_CONTROL, ctl)
-        log.info("Phone: continue after the emergency brake.")
-        return {"ok": True, "message": "Trading goes on. The peak is counted from the current equity."}
-
     def city_resume(self):
         """Explicitly resumes the daily City MT5 stop; CityEngine checks the pinned demo account."""
         with self.action_lock:
@@ -1173,9 +1173,6 @@ class PhoneServer(http.server.ThreadingHTTPServer):
             mt5 = (city.get("brokers") or {}).get("mt5") or {}
             if mt5.get("kind") != "demo" or mt5.get("server") != "MetaQuotes-Demo":
                 return {"ok": False, "message": "Resuming is allowed only for the connected MetaQuotes-Demo account."}
-            if (((city.get("brake") or {}).get("tripped") or {}).get("mt5")):
-                return {"ok": False, "message": "First release the active drawdown brake; the daily City stop stays "
-                                                "separate."}
             ctl = _read_json(CITY_CONTROL) or {}
             ctl["resume_mt5"] = time.time()
             os.makedirs(config.LOG_DIR, exist_ok=True)
@@ -1303,7 +1300,7 @@ def page_rev(kind):
 
 
 def forest_status():
-    """8 Dec: the notifications, the news, the brake and Telegram for the "Reports and notifications" card."""
+    """8 Dec: the notifications, the news and Telegram for the "Reports and notifications" card."""
     try:
         import notifier
         notes = notifier.recent(12)
@@ -1322,7 +1319,7 @@ def forest_status():
                  "kind": city_mt5.get("kind"), "server": city_mt5.get("server"),
                  "max_loss_workers": sum(1 for w in workers if w.get("broker") == "mt5"
                                           and w.get("clocked_out") == "max_loss")}
-    return {"notes": notes, "telegram": tg, "news": city.get("news") or {}, "brake": city.get("brake") or {},
+    return {"notes": notes, "telegram": tg, "news": city.get("news") or {},
             "city_stop": city_stop, "battery_hold": bool(city.get("battery_hold"))}
 
 
@@ -1340,6 +1337,7 @@ def city_payload(phone_state):
     rows = snap.get("positions") or []
     ai_rows = [p for p in rows if p.get("magic") == config.MAGIC_NUMBER or (p.get("magic") is None and p.get("bot"))]
     tg_rows = [p for p in rows if p.get("magic") == getattr(config, "TELEGRAM_MAGIC", None)]
+    you = {**(snap.get("manual") or {}), "positions": _city_positions([p for p in rows if p.get("magic") == 0])}
     state = phone_state.get("state")
     status = {"running": "running", "stopped": "stopped_bot"}.get(state, "warming")
     text = {"running": "running, watching every closed H1 bar", "stopped": "stopped", "starting": "starting",
@@ -1364,7 +1362,7 @@ def city_payload(phone_state):
     if isinstance(city, dict):
         city = {**city, "city_total_loss_limit_percent": float(getattr(config, "CITY_TOTAL_MAX_LOSS_PERCENT", 2.0))}
     return {"version": 1, "server_time": now, "et_offset_hours": new_york_offset_hours(datetime.now(timezone.utc)),
-            "local_offset_hours": local_offset_hours(), "page_rev": page_rev("city"), "city": city, "age": age, "alive": alive, "ai": ai, "telegram": tg,
+            "local_offset_hours": local_offset_hours(), "page_rev": page_rev("city"), "city": city, "age": age, "alive": alive, "ai": ai, "telegram": tg, "you": you,
             "setup": {"alpaca_keys": bool(keys), "key": mask_key(keys[0]) if keys else ""}}
 
 
@@ -1503,8 +1501,6 @@ class Handler(http.server.BaseHTTPRequestHandler):
             return self._answer(self.server.request_start())
         if route == "/api/city/pause":
             return self._answer(self.server.city_pause(self._json_body()))
-        if route == "/api/brake/resume":
-            return self._answer(self.server.brake_resume())
         if route == "/api/city/resume":
             return self._answer(self.server.city_resume())
         if route == "/api/telegram":

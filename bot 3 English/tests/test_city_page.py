@@ -364,6 +364,46 @@ class CityPage(unittest.TestCase):
         finally:
             page.close()
 
+    def test_your_own_trades_on_the_main_screen(self):
+        """28 Dec: the trades opened by hand are seen without opening a window: a chip on top and rows in the ticker."""
+        saved = json.load(open(config.STATUS_FILE, encoding="utf-8"))
+
+        def status(manual, positions):
+            now = json.loads(json.dumps(saved))
+            now["accounts"][0]["snapshot"].update(manual=manual, positions=positions)
+            now["updated"] = time.time()
+            json.dump(now, open(config.STATUS_FILE, "w", encoding="utf-8"))
+
+        t = int(time.time())
+        done = {"id": 1, "symbol": "XAUUSD", "side": "SELL", "volume": 11.0, "price_open": 3593.8, "price_close": 3591.8,
+                "opened": t - 90, "closed": t - 60, "pnl": 2200.0, "today": True}
+        mine = {"symbol": "XAUUSD", "side": "BUY", "volume": 3.0, "price_open": 3590.5, "profit": -45.0, "swap": 0, "time": t, "magic": 0}
+        none = {"trades": 0, "wins": 0, "pnl": 0}
+        status({"today": none, "week": none, "days": 7, "rows": []}, [])
+        page, errors = self.open(1366, 640, "you_none", wait_3d=False)
+        try:
+            self.assertFalse(page.is_visible("#you"))           # nothing by hand today: no chip
+            real = page.inner_text("#totalV")
+            total = {"trades": 1, "wins": 1, "pnl": 2200.0}
+            status({"today": total, "week": total, "days": 7, "rows": [done, {**done, "id": 2, "pnl": 7.0, "today": False}]}, [mine])
+            self.wait_js(page, "() => document.querySelector('#you').textContent.includes('-$45')")
+            self.assertTrue(page.is_visible("#you"))
+            chip, feed = page.inner_text("#you"), page.inner_text("#ticker")
+            for part in ("YOU", "+$2,200", "1 trade today", "▲ 3 XAUUSD"):
+                self.assertIn(part, chip)
+            for part in ("open now", "bought 3 lot XAUUSD @ 3590.50", "sold short 11 lot XAUUSD @ 3593.80", "covered XAUUSD +$2,200"):
+                self.assertIn(part, " ".join(feed.split()))
+            self.assertNotIn("+$7", feed)                         # yesterday's trade is not of today
+            self.assertEqual(page.inner_text("#totalV"), real)    # the robots' result stays theirs
+            page.click("#you")
+            self.wait_js(page, "() => document.querySelector('#tradesWin.open') && "
+                               "document.querySelector('#tradesBody').textContent.includes('Your own trades: +$2,200')")
+            self.assertEqual([e for e in errors if "WebGL" not in e and "three" not in e.lower()
+                              and "Failed to load resource" not in e], [])
+        finally:
+            page.close()
+            json.dump(saved, open(config.STATUS_FILE, "w", encoding="utf-8"))
+
     def test_three_js_served(self):
         r = urllib.request.urlopen(self.base + "three.module.min.js")
         self.assertIn("javascript", r.headers["Content-Type"])

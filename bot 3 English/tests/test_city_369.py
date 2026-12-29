@@ -30,7 +30,7 @@ from test_strategy_369_detector import DAY, LO3, START, SWEEP, day_points, feeds
 
 OFFSET = 7200          # November: the broker is at UTC+2
 SPREAD = 0.04
-GOLD_369 = next(w for w in config.CITY_WORKERS if w["name"] == "GOLD 369")
+GOLD_369 = next(w for w in config.CITY_BASE_WORKERS if w["name"] == "GOLD 369")
 
 
 def rates(bars, offset=OFFSET, spread=4):
@@ -155,7 +155,7 @@ class CityTests(unittest.TestCase):
         self.addCleanup(shutil.rmtree, self.tmp, True)
         limits = dict(LOG_DIR=self.tmp, STOP_FILE=os.path.join(self.tmp, "STOP"), CITY_LIVE_ALLOWLIST=[],
                       ENV_FILE=os.path.join(self.tmp, ".env"), CITY_ALLOW_SIMULATION=True, NEWS_GUARD=False,
-                      NEWS_FETCH=False, BRAKE_DRAWDOWN_PERCENT=0, REPORTS_ENABLED=False, DRY_RUN=False)
+                      NEWS_FETCH=False, REPORTS_ENABLED=False, DRY_RUN=False)
         patches = [mock.patch.multiple(config, **limits),
                    mock.patch.multiple(Feed369, HISTORY_BARS=1000, PATIENCE=1)]
         patches += [mock.patch.object(city_bot, n, os.path.join(self.tmp, os.path.basename(getattr(city_bot, n))))
@@ -263,7 +263,7 @@ class CityTests(unittest.TestCase):
         self.assertEqual(w.test_history, [])
 
     def test_simulated_369_and_other_simulated_robots_do_not_block_each_other(self):
-        orb = next(w for w in config.CITY_WORKERS if w["name"] == "GOLD ORB")
+        orb = next(w for w in config.CITY_BASE_WORKERS if w["name"] == "GOLD ORB")
         eng = city_bot.CityEngine(now_fn=lambda: self.now, specs=[orb, GOLD_369], mt5_spec={"mode": "live", "terminal": None})
         eng.mt5.offset = OFFSET
         scalper, robot = eng.workers
@@ -279,7 +279,7 @@ class CityTests(unittest.TestCase):
 
     def test_opposite_simulated_trade_does_not_stop_369(self):
         _det, (signal,) = run(*feeds())
-        orb = next(w for w in config.CITY_WORKERS if w["name"] == "GOLD ORB")
+        orb = next(w for w in config.CITY_BASE_WORKERS if w["name"] == "GOLD ORB")
         eng = city_bot.CityEngine(now_fn=lambda: self.now, specs=[GOLD_369, orb], mt5_spec={"mode": "live", "terminal": None})
         eng.mt5.offset = OFFSET
         self.play(eng, SWEEP - 300, SWEEP)
@@ -289,7 +289,7 @@ class CityTests(unittest.TestCase):
         self.assertEqual((w.pos["kind"], w.pos["side"]), ("mt5sim", 1))
 
     def test_rebuilds_are_spread_over_time(self):
-        robots = [w for w in config.CITY_WORKERS if w["strategy"] == "f369"]
+        robots = [w for w in config.CITY_BASE_WORKERS if w["strategy"] == "f369"]
         eng = city_bot.CityEngine(now_fn=lambda: self.now, specs=robots, mt5_spec={"mode": "live", "terminal": None})
         self.assertEqual(len({w.feed.rebuild_seconds for w in eng.workers}), 3)
 
@@ -315,7 +315,7 @@ class CityTests(unittest.TestCase):
 
     def test_gold_chart_is_shown_while_only_369_is_trading(self):
         """The market's first robot trades only in Asia: before, the gold chart was missing for the whole of London."""
-        asia = next(w for w in config.CITY_WORKERS if w["name"] == "GOLD VWAP")
+        asia = next(w for w in config.CITY_BASE_WORKERS if w["name"] == "GOLD VWAP")
         eng = city_bot.CityEngine(now_fn=lambda: self.now, specs=[asia, GOLD_369], mt5_spec={"mode": "live", "terminal": None})
         eng.mt5.offset = OFFSET
         self.play(eng, SWEEP, SWEEP + 120)
@@ -338,13 +338,15 @@ class CityTests(unittest.TestCase):
 
 
 class ConfigTests(unittest.TestCase):
-    def test_three_robots_in_simulation_with_their_own_magics(self):
+    def test_robots_with_their_own_magics_that_all_send_orders(self):
         robots = [w for w in config.CITY_WORKERS if w["strategy"] == "f369"]
         self.assertEqual({w["symbols"][0]: w["compare"][0] for w in robots},
                          {"XAUUSD": "XAGUSD", "EURUSD": "GBPUSD", "GBPUSD": "EURUSD"})
         magics = [w["magic"] for w in config.CITY_WORKERS if w.get("magic")] + [config.MAGIC_NUMBER, config.TELEGRAM_MAGIC]
         self.assertEqual(len(magics), len(set(magics)))
-        self.assertEqual(config.CITY_LIVE_ALLOWLIST, [])                   # an unapproved strategy sends no orders
+        eng = city_bot.CityEngine(now_fn=lambda: 0, specs=config.CITY_WORKERS, mt5_spec={"mode": "live", "terminal": None})
+        # 28 Dec: every MT5 robot sends orders to the demo account, at the owner's request
+        self.assertEqual({w.id for w in eng.workers if w.broker == "mt5"}, set(config.CITY_LIVE_ALLOWLIST))
         for w in robots:
             Detector369(w["symbols"][0], [w["compare"][0]], F369Settings())  # the profile knows the pair
 

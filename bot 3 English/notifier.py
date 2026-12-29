@@ -1,7 +1,7 @@
 """
 notifier.py
 -----------
-8 Dec: Notifications without Claude. Every important event (the emergency brake, the battery, the morning and
+8 Dec: Notifications without Claude. Every important event (the battery, the morning and
 evening reports, the weekly report) is written to logs/notifications.json; the phone shows them in "Notifications".
 If .env has TELEGRAM_BOT_TOKEN and TELEGRAM_CHAT_ID, it also goes out as a Telegram message (on a background
 thread, without slowing down trading). The token comes from @BotFather in Telegram; the bot finds the chat id

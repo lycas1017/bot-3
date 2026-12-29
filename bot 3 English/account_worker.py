@@ -23,6 +23,8 @@ import MetaTrader5 as mt5
 
 import mt5_autostart
 from data_utils import connect, current_bar_time, get_rates, remember_terminal
+from execution_costs import broker_offset
+from manual_trades import ManualTrades
 from trading_core import AccountSession
 
 HOUSEKEEPING_SECONDS = 5   # check of the connection and the account (+ balance and positions for the phone)
@@ -57,6 +59,7 @@ class Worker:
         self.last_status = None
         self.last_connect_error = ""
         self.snapshot_error_logged = False
+        self.manual = ManualTrades(log)  # 28 Dec: the trades opened by hand, only for the screen
         self.algo_watch = mt5_autostart.AlgoWatch()  # Algo Trading: at start and later during the day
 
     # ---------- connection to the terminal ----------
@@ -139,6 +142,8 @@ class Worker:
         risk = self.session.risk
         same = self.session.identity == (info.login, info.server)
         positions = sorted(mt5.positions_get() or (), key=lambda p: p.time)
+        offset = self.session.spread.offset if self.session.spread is not None else None
+        offset = broker_offset(time.time()) if offset is None else offset
         return {
             "event": "snapshot", "time": time.time(), "login": info.login, "server": info.server,
             "balance": float(info.balance), "equity": float(info.equity), "profit": float(info.profit),
@@ -146,6 +151,7 @@ class Worker:
             "connected": bool(term.connected), "algo_trading": bool(term.trade_allowed),
             "day_start_equity": risk.day_start_equity if risk is not None and same else None,
             "costs": self.session.costs if same else None,  # the cost report (execution_costs.py)
+            "manual": self.manual.get(mt5, offset, positions, (info.login, info.server)),
             "positions": [{
                 "ticket": int(p.ticket), "symbol": p.symbol, "side": "BUY" if p.type == mt5.POSITION_TYPE_BUY else "SELL",
                 "volume": float(p.volume), "price_open": float(p.price_open), "price_current": float(p.price_current),

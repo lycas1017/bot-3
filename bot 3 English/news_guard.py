@@ -263,7 +263,7 @@ class NewsGuard:
     def status(self, now):
         nxt = self.upcoming(now, 24 * 7)
         nxt = [e for e in nxt if e["ts"] >= now - float(cfg("NEWS_PAUSE_AFTER_MINUTES", 20)) * 60]
-        return {"source": ("rules" if self.stale(now) else self.source or "cache"),
+        return {"pause": bool(cfg("NEWS_GUARD", True)), "source": ("rules" if self.stale(now) else self.source or "cache"),
                 "fetched_at": int(self.fetched_at or 0), "error": self.error,
                 "failing_hours": round((now - self.fail_since) / 3600, 1) if self.fail_since else 0,
                 "next": [{"ts": e["ts"], "title": e["title"], "country": e["country"]} for e in nxt[:6]]}

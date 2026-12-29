@@ -76,6 +76,8 @@ font-size:11.5px;font-weight:700;white-space:nowrap}
 .chip.pw.chg{border-color:var(--line);color:var(--muted);background:none;animation:none}
 .chip.pw[hidden]{display:none}
 @keyframes pwPulse{50%{box-shadow:0 0 14px var(--red)}}
+.chip.you{border:1.5px solid #facc15;color:#facc15;background:rgba(250,204,21,.13);font-size:13px;font-weight:900;cursor:pointer}
+.chip.you b{font-weight:900}.chip.you[hidden]{display:none}
 @media (max-width:760px){.chip.pw .long{display:none}}
 .clocks{display:flex;gap:12px;font-size:12px;color:var(--muted);white-space:nowrap}
 .clocks b{color:var(--text);font-size:13.5px}
@@ -246,6 +248,7 @@ border:1px solid var(--line);border-radius:12px;padding:9px 14px;display:none;ma
   <div class="brand">AI FOREST · <span>SCALP CITY</span></div>
   <span id="mkt" class="chip"><span class="dot"></span><span id="mktText">...</span></span>
   <span id="power" class="chip pw" role="status" hidden></span>
+  <button id="you" class="chip you num" title="Your own trades today, opened by hand in MT5. Tap for the whole list." hidden></button>
   <div class="clocks"><div>NY <b id="etClock" class="num">--:--</b></div><div>Local <b id="lcClock" class="num">--:--</b></div></div>
   <div class="total"><div id="totalV" class="v num">$0</div><div class="g" id="totalG"></div></div>
   <div id="offline" role="alert"></div>
@@ -379,6 +382,23 @@ function detectFx(ts){
   return fx;
 }
 
+// 28 Dec: the trades opened by hand in MT5: a chip on top and rows in the ticker, never inside the robots' result
+function renderYou(y){
+  var t=(y&&y.today)||{trades:0,pnl:0},open=(y&&y.positions)||[],chip=$("#you");
+  chip.hidden=!t.trades&&!open.length;if(chip.hidden)return;chip.textContent="";
+  chip.appendChild(el("span",null,"YOU"));chip.appendChild(el("b",cls(t.pnl),usd(t.pnl)));
+  chip.appendChild(el("span","long","· "+t.trades+" trade"+(t.trades===1?"":"s")+" today"));
+  open.slice(0,2).forEach(function(q){chip.appendChild(el("span",null,"· "+(q.side==="BUY"?"▲ ":"▼ ")+q.volume+" "+q.symbol));
+    chip.appendChild(el("b",cls(q.profit),usd(q.profit)))});
+  if(open.length>2)chip.appendChild(el("span",null,"+"+(open.length-2)+" more"));
+}
+function youItems(y){
+  var w={id:"you",name:"YOU",color:"#facc15"},out=[];
+  ((y&&y.positions)||[]).forEach(function(q){out.push({t:9e9,now:1,w:w,act:"buy",side:q.side==="BUY"?1:-1,qty:q.volume,sym:q.symbol,px:q.price_open})});
+  ((y&&y.rows)||[]).forEach(function(q){if(!q.today)return;var side=q.side==="BUY"?1:-1;
+    out.push({t:q.opened,w:w,act:"buy",side:side,qty:q.volume,sym:q.symbol,px:q.price_open},{t:q.closed,w:w,act:"sell",side:side,sym:q.symbol,pnl:q.pnl,why:"user"})});
+  return out;
+}
 function render(){
   var d=data;if(!d)return;var c=d.city,ts=towers(d);
   var tot=c?c.totals:{pnl:0,goal:0,trades:0};
@@ -386,7 +406,7 @@ function render(){
   var ss=c&&c.session;
   $("#totalG").textContent=c?(tot.trades+" trades · "+(c.on_shift||0)+" on shift"+(ss&&ss.target?" · session "+usd(ss.pnl)+" of "+usd(ss.target).replace("+","")+(ss.locked==="goal"?" ✓ green locked":ss.locked==="loss"?" · stopped":""):" · goal "+usd(tot.goal).replace("+",""))):"";
   var fx=detectFx(ts);
-  renderBoard(ts);renderBrokers(d);renderDays(c);renderTicker(ts,c);renderPower(c);
+  renderBoard(ts);renderBrokers(d);renderDays(c);renderTicker(ts,c,d.you);renderPower(c);renderYou(d.you);
   if(document.body.classList.contains("flat"))render2d(ts);
   if(selected&&Date.now()>=roomAt)renderRoom(ts.find(function(t){return t.id===selected}),ts);
   if(view3d){view3d.update(ts,d,markets);if(fx.length)view3d.fx(fx)}
@@ -421,9 +441,8 @@ function renderBrokers(d){
       maxLoss=(c.workers||[]).filter(function(t){return t.broker==="mt5"&&t.clocked_out==="max_loss"}).length;
     var detail="City daily loss limit reached · today "+usd(pnl)+" · "+limit+"% limit"+(maxLoss?" · "+maxLoss+" worker(s) remain stopped by personal limits":"");
     line("bad","MT5 City: daily stop active",detail);
-    var brake=c.brake||{},fresh=!!d.alive;
-    if(brake.tripped&&brake.tripped.mt5){line("warn","Resume blocked","Release the drawdown brake first.")}
-    else if(fresh&&m&&m.ok&&m.kind==="demo"&&m.server==="MetaQuotes-Demo"){
+    var fresh=!!d.alive;
+    if(fresh&&m&&m.ok&&m.kind==="demo"&&m.server==="MetaQuotes-Demo"){
       var rearm=function(){
         if(!window.confirm("City reached its daily loss limit. Start a new daily baseline from the demo account's current balance? This permits additional City risk up to "+limit+"% of that baseline. Workers stopped by their personal limits will remain stopped."))return;
         post("api/city/resume",{}).then(function(r){toast(r.message|| (r.ok?"City demo re-armed.":"Could not re-arm City demo."));if(r.ok)poll()})
@@ -466,24 +485,24 @@ function renderPower(c){
   chip.title=p.ac===false?"The laptop is on battery. When it runs out, Windows puts it to sleep and every robot stops.":"Charging.";
 }
 
-function tradeItems(ts,c){
-  var items=[];ts.forEach(function(t){if(t.kind!=="robot")return;var opt=t.broker==="options";
+function tradeItems(ts,c,y){
+  var items=youItems(y);ts.forEach(function(t){if(t.kind!=="robot")return;var opt=t.broker==="options";
     (t.history||[]).forEach(function(h){items.push({t:h.opened,w:t,act:"buy",side:h.side,qty:h.qty,px:h.entry,opt:opt});
       items.push({t:h.t,w:t,act:"sell",pnl:h.pnl,why:h.why,side:h.side,opt:opt})});
     var p=t.position;if(p&&p.state!=="pending"&&!p.test)items.push({t:p.opened,w:t,act:"buy",side:p.side,qty:opt?p.qty:p.lot,px:p.entry,opt:opt})});
   ((c&&c.events)||[]).forEach(function(e){if(e.act==="goal"||e.act==="stop"||e.act==="halt"||e.act==="outage"||e.act==="power"||e.act==="broker")items.push({t:e.t,act:"event",text:e.text,kind:e.kind})});
   items.sort(function(a,b){return b.t-a.t});return items;
 }
-function renderTicker(ts,c){
-  var box=$("#ticker"),items=tradeItems(ts,c).slice(0,24);
-  var key=items.map(function(x){return x.t+x.act+(x.w?x.w.id:"")}).join("|");if(box.dataset.k===key)return;box.dataset.k=key;box.textContent="";
+function renderTicker(ts,c,y){
+  var box=$("#ticker"),items=tradeItems(ts,c,y).slice(0,24);
+  var key=items.map(function(x){return x.t+x.act+(x.w?x.w.id:"")+(x.now?x.px:"")}).join("|");if(box.dataset.k===key)return;box.dataset.k=key;box.textContent="";
   if(!items.length){box.appendChild(el("span","mut","No trades yet today. The robots are watching."));return}
   items.forEach(function(it){var e=el("span","tk");
     if(it.act==="event"){e.appendChild(el("time",null,etHM(it.t)));e.appendChild(el("span",it.kind==="goal"?"v":"w",it.text));box.appendChild(e);return}
-    var nm=el("b",null,it.w.name);nm.style.color=it.w.color;e.appendChild(nm);e.appendChild(el("time",null,etHM(it.t)));
+    var nm=el("b",null,it.w.name);nm.style.color=it.w.color;e.appendChild(nm);e.appendChild(el("time",null,it.now?"open now":etHM(it.t)));
     if(it.act==="buy"){e.appendChild(el("span","w",(it.side>0?"▲ ":"▼ ")+(it.opt?"bought "+(it.qty!=null?it.qty+" ":"")+word(it.w,it.side):
-      (it.side>0?"bought":"sold short")+(it.qty!=null?" "+it.qty+" lot":""))+" @ "+px(it.px)))}
-    else{e.appendChild(el("span","w",(it.opt||it.side>0?"sold ":"covered ")));e.appendChild(el("span","v "+cls(it.pnl),usd(it.pnl)));
+      (it.side>0?"bought":"sold short")+(it.qty!=null?" "+it.qty+" lot":"")+(it.sym?" "+it.sym:""))+" @ "+px(it.px)))}
+    else{e.appendChild(el("span","w",(it.opt||it.side>0?"sold ":"covered ")+(it.sym?it.sym+" ":"")));e.appendChild(el("span","v "+cls(it.pnl),usd(it.pnl)));
       e.appendChild(el("span","w"," · "+(it.pnl>0&&(it.why==="tp"||it.why==="lock")?"🔒 profit locked":EXIT_UI[it.why]||it.why)))}
     box.appendChild(e)});
 }
@@ -726,7 +745,9 @@ function renderTrades(){
   b.appendChild(el("div","rsub",c.totals.trades+" robot trade"+(c.totals.trades===1?"":"s")+" · "+c.totals.wins+" win"+(c.totals.wins===1?"":"s")));
   ws.forEach(function(w){(w.history||[]).forEach(function(h){rows.push({t:h.t,w:w,text:h.desc||((h.side>0?"BUY ":"SELL ")+(h.qty||"")+" "+(w.market_label||"")),pnl:h.pnl})});
     var p=w.position;if(p&&!p.test&&p.state!=="pending")rows.push({t:p.opened,w:w,text:"OPEN "+(p.side>0?"BUY ":"SELL ")+(p.qty||p.lot||"")+" "+(w.market_label||"")+" @ "+px(p.entry)+(p.why_in?" · in: "+p.why_in:""),pnl:p.pnl})});
-  [["AI GOLD BOT",d.ai],["TELEGRAM COPY",d.telegram]].forEach(function(x){((x[1]&&x[1].positions)||[]).forEach(function(q){
+  var y=d.you||{},yt=y.today;if(yt&&yt.trades)b.appendChild(el("div","rsub","Your own trades: "+usd(yt.pnl)+" · "+yt.trades+" trade"+(yt.trades===1?"":"s")+" by hand, not in the result above"));
+  (y.rows||[]).forEach(function(q){if(q.today)rows.push({t:q.closed,w:{name:"YOU",color:"#facc15"},text:q.side+" "+q.volume+" "+q.symbol+" @ "+px(q.price_open)+" → "+px(q.price_close)+" · by hand",pnl:q.pnl})});
+  [["AI GOLD BOT",d.ai],["TELEGRAM COPY",d.telegram],["YOU",d.you]].forEach(function(x){((x[1]&&x[1].positions)||[]).forEach(function(q){
     rows.push({t:0,w:{name:x[0]},text:"OPEN "+q.side+" "+q.volume+" "+q.symbol+" @ "+q.price_open+" · MT5 demo",pnl:q.profit})})});
   rows.sort(function(a,x){return x.t-a.t});
   if(!rows.length)b.appendChild(el("div","mut","No real trades yet today."));
@@ -761,7 +782,7 @@ function openModal(id){$("#"+id).classList.add("open");if(id==="recap")renderRec
   if(id==="tradesWin")renderTrades();if(id==="testWin")renderTest()}
 document.querySelectorAll(".modal").forEach(function(m){m.addEventListener("click",function(e){if(e.target===m||e.target.hasAttribute("data-close"))m.classList.remove("open")})});
 $("#recapBtn").onclick=function(){openModal("recap")};
-$("#tradesBtn").onclick=function(){openModal("tradesWin")};
+$("#tradesBtn").onclick=$("#you").onclick=function(){openModal("tradesWin")};
 $("#testBtn").onclick=function(){openModal("testWin")};
 $("#boardBtn").onclick=function(){$("#board").classList.toggle("open")};
 $("#toCity").onclick=function(){App.select(null)};

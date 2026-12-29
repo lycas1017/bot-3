@@ -232,7 +232,7 @@ class NewRobots(unittest.TestCase):
         for n in ("GBPUSD ORB", "USDJPY VWAP", "USDCAD TREND", "SILVER ORB", "PLATINUM TREND", "PALLADIUM VWAP",
                   "QQQM ORB", "VOO VWAP"):
             self.assertIn(n, names)
-        for w in config.CITY_WORKERS:
+        for w in config.CITY_BASE_WORKERS:
             if 20260839 <= w.get("magic", 0) <= 20260866:  # the currencies and metals
                 self.assertTrue(w.get("optional") and w.get("asia"), w["name"])
                 self.assertEqual(w["sessions"], ["asia", "london", "us"])

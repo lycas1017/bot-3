@@ -9,6 +9,27 @@ An automated bot that trades on an **ML model** (Random Forest) trained on
 technical indicators (RSI, MACD, EMA, Bollinger Bands, ATR, Stochastic, ADX), not
 on martingale/grid increases of losing positions.
 
+## Changes on 30 Dec 2026: helpers and all hours
+
+At the owner's request, for the demo account: 11 robots have a helper that enters together with them, all 41 MT5 robots
+trade in every hour their market is open, and there is a night session (23:00-02:00 in Sofia). The limits on related markets
+did not change. Why and how to go back: [`docs/DECISIONS.md`](docs/DECISIONS.md).
+
+## Changes on 27 Dec 2026 (evening): nothing stops the bot after a loss
+
+At the owner's request, for the demo account:
+
+1. **The emergency brake is gone.** It closed all of the bots' trades when the equity fell 10% below its peak and waited for
+   a button on the phone. It was removed from the code, for MT5, Alpaca, the AI bot and Telegram.
+2. **No daily loss limits.** `CITY_MAX_LOSS_PERCENT`, `CITY_TOTAL_MAX_LOSS_PERCENT` and `CITY_OPTION_MAX_LOSS_PERCENT` are 0,
+   and `max_daily_loss_percent = 0` is now allowed in `accounts.toml`. Everywhere 0 means no limit.
+3. **No pauses** around midnight and important news: `ROLLOVER_GUARD` and `NEWS_GUARD` are `False`.
+4. **`GOLD 369` and `GBPUSD 369` send orders** to the demo account (`CITY_LIVE_ALLOWLIST`). The other robots only simulate.
+
+What still limits the loss: a stop on every trade, 1% risk per trade for the AI bot and up to 0.25% for a robot, one open
+position and at most 6 trades a day for the AI bot, the checks of the spread and the costs. **Before a real account, turn the
+limits on again.** Why and how: [`docs/DECISIONS.md`](docs/DECISIONS.md).
+
 ## Changes on 27 Dec 2026: the English version
 
 1. **No Cyrillic in the code.** Messages, logs, errors, CSV columns and shortcut names are in English. The trading
@@ -133,8 +154,8 @@ Tests: `python -m unittest discover -s tests -p "test_fixes_1012.py" -v`.
 
 - The main profile is `live` to the active demo account in MT5. `allow_real = false` blocks real accounts.
 - With no demo connection, Algo Trading off or a refused symbol the bot waits; it does not open a virtual equivalent.
-- The city only **simulates** (24 Dec): `CITY_ALLOW_SIMULATION = True`, and `CITY_LIVE_ALLOWLIST` is empty. Only a robot
-  whose ID is in the list sends orders, and only to a demo account. Orders to Alpaca paper are off.
+- In the city only `GOLD 369` and `GBPUSD 369` send orders (27 Dec), and only to a demo account: their IDs are in
+  `CITY_LIVE_ALLOWLIST`. The other robots **simulate** (`CITY_ALLOW_SIMULATION = True`). Orders to Alpaca paper are off.
 - Before starting, check in MT5 that the demo account you want is logged in and Algo Trading is on.
 
 ## Installation
@@ -186,8 +207,8 @@ The trading mode does not change: `DRY_RUN` and `accounts.toml` stay as they are
 - it compares `config.py` in the two folders. If a setting differs (for example `DRY_RUN`), it says which one and stops,
   without touching the old bot;
 - it copies `.env`, `accounts.toml`, `model.pkl` and the phone key, so the address on the phone stays the same;
-- it stops the old bot (the open positions stay) and copies its `logs` folder: the peak of the emergency brake, the
-  daily limits and the trades go on from where they were;
+- it stops the old bot (the open positions stay) and copies its `logs` folder: the daily limits and
+  the trades go on from where they were;
 - it removes the Bulgarian shortcuts, moves the automatic start and the daily restart here, and starts this version.
 
 The old folder is not deleted. To go back, run `install_bot.py` in it. If the old version is not found by its shortcuts:
@@ -441,7 +462,7 @@ the most expensive moments. Open positions are not touched: the checks apply onl
 - **The spread every minute** while the market is open: `logs/spread_<account>_<symbol>_<month>.csv`
   (the minute by the broker and in UTC, bid, ask, the spread in the last tick and the largest within the minute).
   From it the bot knows the usual spread (the median of the last 24 h) and the spread by hour.
-- **No new trades around rollover.** At 17:00 in New York (usually 00:00 in Sofia) brokers
+- **No new trades around rollover** (off since 27 Dec: `ROLLOVER_GUARD = False`). At 17:00 in New York (usually 00:00 in Sofia) brokers
   change the day: the spread jumps, and gold stops for about an hour. The bot opens no trades from 15 min
   before to 75 min after it (usually 23:45-01:15 in Sofia). Summer and winter time are
   worked out automatically (for a few weeks in March and October/November the window is an hour earlier, 22:45-00:15).
@@ -513,12 +534,12 @@ and European summer too), and on early-close days (the day after Thanksgiving, C
   +25% or -20% of the option price.
 
 **A daily goal ("clocks out")**: when a robot reaches its goal for the day (MT5: +0.30% of the balance;
-options: +0.5% of the equity), it stops until tomorrow. It also stops at the daily loss limit (MT5: -0.5%,
-options: -0.8%), after 6 trades or if the whole city loses 2% for the day. It also exits when: the signal
+options: +0.5% of the equity), it stops until tomorrow. It also stops after 20 trades. The daily
+loss limits (0.5% per robot, 2% for the whole city) are off since 27 Dec. It also exits when: the signal
 reverses (a bar on the other side of the level again), 45 minutes in a trade, the end of the session.
 
 **When it only simulates** (the trades are visible in the city marked TEST, but there are no orders): every robot whose
-ID is not in `CITY_LIVE_ALLOWLIST` (since 24 Dec that is all of them), a real account in
+ID is not in `CITY_LIVE_ALLOWLIST` (since 27 Dec only `GOLD 369` and `GBPUSD 369` are), a real account in
 MT5 (the city trades only on a demo), DRY RUN in `accounts.toml`, a netting account, the Algo Trading button
 off, and the options while there are no Alpaca keys.
 
@@ -1105,14 +1126,14 @@ the Asian hours too: from the Tokyo open (09:00 there, 02:00 in Sofia) to the Ho
   the green (62%) instead of 35 of 59, the worst session -2,047 instead of -2,338. The sessions were chosen on the same 5
   weeks, so live the result will probably be lower: the evening report compares every day with this
   average (Asia +176, London +332, New York +270 USD per session, replay_expectations.json).
-- A news pause (news_guard.py): the bot downloads the weekly economic calendar by itself (ForexFactory,
+- A news pause (news_guard.py; off since 27 Dec): the bot downloads the weekly economic calendar by itself (ForexFactory,
   free, no keys) every 6 hours and opens no new trades from 10 min before to 20 min after a high-impact
   event for the market's currency (USD for gold, silver and the indexes; USD and EUR for EUR/USD). It applies to
   the AI bot too. Without internet: the saved calendar, and if it is old, the built-in dates of the Fed (FOMC) and NFP.
 - No stacking (CITY_EXPOSURE_GROUPS): in gold+silver and in the US indexes at most 2 trades in the same
   direction at once (the AI bot and Telegram count too), and never against an open trade: on
   3 Dec GOLD VWAP and GOLD TREND were in a SELL on gold while the AI bot was in a BUY.
-- An emergency brake (BRAKE_DRAWDOWN_PERCENT = 10): if the account equity falls 10% below its highest
+- An emergency brake (BRAKE_DRAWDOWN_PERCENT = 10; removed on 27 Dec): if the account equity falls 10% below its highest
   value, all of the bots' trades are closed and there are no new ones until you press "Continue
   trading" on the phone. It is recorded in logs/brake.json (the AI bot stops too).
 - Battery below 12% without a charger: the options are closed (they have no stop at the broker; that is how SPY stayed open

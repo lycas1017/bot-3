@@ -24,6 +24,7 @@ import MetaTrader5 as fake  # noqa: E402
 
 import city_bot  # noqa: E402
 import config  # noqa: E402
+config.CITY_VOTE_MIN = 0  # these tests check single robots; the joint vote has its own tests (test_committee.py)
 import scalp_brokers  # noqa: E402
 import scalp_strategies as ss  # noqa: E402
 
@@ -260,14 +261,15 @@ class CityDay(unittest.TestCase):
                         CITY_ALLOW_SIMULATION=True, CITY_ALLOW_PAPER_OPTIONS=True,
                         CITY_GOLD_ASIA=False,  # Asia has its own tests (test_gold_trades_the_asian_session)
                         CITY_SESSION_TARGET_USD=0, CITY_SESSION_MAX_LOSS_USD=0,  # the session goal: its own tests
-                        # 8 Dec: the limit on related markets, London, the news and the brake have their own tests
+                        # 8 Dec: the limit on related markets, London and the news have their own tests
                         # (test_forest_0812.py); here the robots are checked one by one, as before.
                         CITY_GROUP_MAX_SAME=0, CITY_GROUP_BLOCK_OPPOSITE=False, CITY_LONDON=False,
-                        NEWS_GUARD=False, BRAKE_DRAWDOWN_PERCENT=0, REPORTS_ENABLED=False,
-                        # 24 Dec: in config.py the list is empty (simulation only). Real orders to the (fake) demo are
-                        # checked here too, so the robots from config.py are allowed explicitly.
+                        NEWS_GUARD=False, REPORTS_ENABLED=False,
+                        # In config.py only a few robots send orders. Real orders to the (fake) demo are checked
+                        # here for all of them, so they are allowed explicitly.
                         CITY_LIVE_ALLOWLIST=["".join(c if c.isalnum() else "-" for c in w["name"].lower()).strip("-")
-                                             for w in config.CITY_WORKERS] + ["nas100-vwap"])
+                                             for w in config.CITY_BASE_WORKERS] + ["nas100-vwap"],
+                        CITY_WORKERS=config.CITY_BASE_WORKERS)  # 30 Dec: all hours and helpers: test_helpers_night.py
 
     # Until 4 Dec the Nasdaq robot traded USTEC (disabled on MetaQuotes-Demo). The disabled-symbol tests use it.
     INDEX_ROBOT = {"name": "NAS100 VWAP", "strategy": "vwap", "broker": "mt5", "magic": 20260834, "optional": True,
