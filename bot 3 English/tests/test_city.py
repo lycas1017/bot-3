@@ -263,8 +263,8 @@ class CityDay(unittest.TestCase):
                         CITY_SESSION_TARGET_USD=0, CITY_SESSION_MAX_LOSS_USD=0,  # the session goal: its own tests
                         # 8 Dec: the limit on related markets, London and the news have their own tests
                         # (test_forest_0812.py); here the robots are checked one by one, as before.
-                        CITY_GROUP_MAX_SAME=0, CITY_GROUP_BLOCK_OPPOSITE=False, CITY_LONDON=False,
-                        NEWS_GUARD=False, REPORTS_ENABLED=False,
+                        CITY_GROUP_MAX_SAME=0, CITY_GROUP_MAX_SAME_FOR={}, CITY_GROUP_BLOCK_OPPOSITE=False,
+                        CITY_LONDON=False, NEWS_GUARD=False, REPORTS_ENABLED=False,
                         # In config.py only a few robots send orders. Real orders to the (fake) demo are checked
                         # here for all of them, so they are allowed explicitly.
                         CITY_LIVE_ALLOWLIST=["".join(c if c.isalnum() else "-" for c in w["name"].lower()).strip("-")

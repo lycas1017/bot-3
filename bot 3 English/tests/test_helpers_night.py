@@ -1,4 +1,4 @@
-"""30 Dec: a helper for each robot that made money, and the night session (23:00-02:00 in Sofia)."""
+"""30 Dec: helpers for the robots that made money, and the night session (23:00-02:00 in Sofia)."""
 import os
 import sys
 import unittest
@@ -34,17 +34,20 @@ def spec(name):
 
 
 class Config(unittest.TestCase):
-    def test_one_helper_per_winner_right_after_it_and_otherwise_the_same(self):
+    def test_helpers_come_right_after_their_robot_and_are_otherwise_the_same(self):
         ws = config.CITY_WORKERS
-        helpers = [w for w in ws if w.get("helper_of")]
-        self.assertEqual({w["helper_of"] for w in helpers}, WINNERS)
-        self.assertEqual(len(helpers), 11)
+        self.assertEqual({w["helper_of"] for w in ws if w.get("helper_of")}, WINNERS)
         own = ("name", "magic", "helper_of")
-        for h in helpers:
-            boss = ws[ws.index(h) - 1]
-            self.assertEqual(boss["name"], h["helper_of"])
-            self.assertEqual({k: v for k, v in h.items() if k not in own}, {k: v for k, v in boss.items() if k not in own})
-            self.assertLessEqual(len(f"city {h['name']}"), 31)  # the longest comment MT5 keeps
+        for name in WINNERS:
+            at = next(i for i, w in enumerate(ws) if w["name"] == name)
+            n = 3 if name == "GOLD ORB" else 1  # 30 Dec evening: GOLD ORB has three
+            self.assertEqual(sum(1 for w in ws if w.get("helper_of") == name), n, name)
+            for i, h in enumerate(ws[at + 1:at + 1 + n], 1):
+                self.assertEqual((h["name"], h["helper_of"]), (f"{name} Helper {i}", name))
+                self.assertEqual({k: v for k, v in h.items() if k not in own},
+                                 {k: v for k, v in ws[at].items() if k not in own})
+                self.assertLessEqual(len(f"city {h['name']}"), 31)  # the longest comment MT5 keeps
+                self.assertIn(h["name"].lower().replace(" ", "-"), config.CITY_LIVE_ALLOWLIST)
         magics = [w["magic"] for w in ws if w.get("magic")] + [config.MAGIC_NUMBER, config.TELEGRAM_MAGIC]
         self.assertEqual(len(magics), len(set(magics)))
         self.assertEqual(set(config.CITY_MAGICS), {w["magic"] for w in ws if w.get("magic")})
@@ -55,9 +58,11 @@ class Config(unittest.TestCase):
                 continue
             self.assertEqual(w["sessions"], ["us"] if w.get("max_margin_percent") else ["asia", "london", "us", "night"])
 
-    def test_the_limits_did_not_change(self):
+    def test_only_the_limit_for_gold_and_silver_is_higher(self):
         self.assertEqual((config.CITY_GROUP_MAX_SAME, config.CITY_CURRENCY_MAX_SAME, config.CITY_RISK_PERCENT,
                           config.CITY_MAX_MARGIN_PERCENT, config.CITY_GROUP_BLOCK_OPPOSITE), (2, 2, 0.25, 5.0, True))
+        self.assertEqual(config.CITY_GROUP_MAX_SAME_FOR, {"gold/silver": 4})
+        self.assertLessEqual(set(config.CITY_GROUP_MAX_SAME_FOR), set(config.CITY_EXPOSURE_GROUPS))  # no typing error
 
 
 class Night(unittest.TestCase):
@@ -111,11 +116,12 @@ class Night(unittest.TestCase):
 
 
 class Helpers(tc.CityDay):
-    """A whole simulated day with GOLD ORB and its helper (the fake MT5 of test_city.py)."""
-    def day(self, cap, pause=()):
-        ws = [dict(spec(n), sessions=["us"]) for n in ("GOLD ORB", "GOLD ORB Helper 1")]
-        with mock.patch.multiple(config, CITY_WORKERS=ws, CITY_GROUP_MAX_SAME=cap,
-                                 CITY_LIVE_ALLOWLIST=["gold-orb", "gold-orb-helper-1"]):
+    """A whole simulated day with GOLD ORB and its helpers (the fake MT5 of test_city.py)."""
+    def day(self, cap, pause=(), helpers=1):
+        names = ["GOLD ORB"] + [f"GOLD ORB Helper {i}" for i in range(1, helpers + 1)]
+        ws = [dict(spec(n), sessions=["us"]) for n in names]
+        with mock.patch.multiple(config, CITY_WORKERS=ws, CITY_GROUP_MAX_SAME_FOR={"gold/silver": cap},
+                                 CITY_LIVE_ALLOWLIST=[n.lower().replace(" ", "-") for n in names]):
             eng = self.engine()
             for w in eng.workers:
                 w.paused = w.id in pause
@@ -129,6 +135,21 @@ class Helpers(tc.CityDay):
                          [(h["opened"], h["side"], h["qty"]) for h in boss.history])
         sent = {r["magic"] for r in tc.fake.SENT if not r.get("position")}
         self.assertEqual(sent, {20260833, 20260872})
+
+    def test_three_helpers_enter_together_with_the_robot(self):
+        boss, *helpers = self.day(cap=4, helpers=3)
+        self.assertGreater(boss.trades, 0)
+        for h in helpers:
+            self.assertEqual([(x["opened"], x["side"], x["qty"]) for x in h.history],
+                             [(x["opened"], x["side"], x["qty"]) for x in boss.history], h.name)
+        sent = [r["magic"] for r in tc.fake.SENT if not r.get("position")]
+        self.assertEqual(set(sent), {20260833, 20260872, 20260883, 20260884})
+        self.assertEqual(len(sent), 4 * boss.trades)
+
+    def test_the_limit_leaves_out_the_helpers_that_do_not_fit(self):
+        boss, first, second, third = self.day(cap=2, helpers=3)
+        self.assertGreater(boss.trades, 0)
+        self.assertEqual((first.trades, second.trades, third.trades), (boss.trades, 0, 0))
 
     def test_with_one_place_only_the_robot_enters(self):
         boss, helper = self.day(cap=1)

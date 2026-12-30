@@ -246,7 +246,8 @@ class Exposure(TmpLogs):
 
     def test_two_same_way_then_stop_and_never_against(self):
         trend, orb, silver, eur = self.eng.workers
-        with mock.patch.object(self.eng.mt5, "all_positions", return_value=[]):
+        with (mock.patch.object(self.eng.mt5, "all_positions", return_value=[]),
+              mock.patch.object(config, "CITY_GROUP_MAX_SAME_FOR", {})):  # the common limit; the next test: a group's own
             self.assertEqual(self.eng.exposure_block(orb, 1), "")
             trend.pos = {"kind": "mt5", "side": 1}
             self.assertEqual(self.eng.exposure_block(orb, 1), "")          # a second one in the same direction is fine
@@ -254,6 +255,19 @@ class Exposure(TmpLogs):
             orb.pos = {"kind": "mt5", "side": 1}
             self.assertIn("2 trades", self.eng.exposure_block(silver, 1))  # the third one in gold/silver is not
             self.assertEqual(self.eng.exposure_block(eur, 1), "")          # EUR/USD is a separate group
+
+    def test_a_group_can_have_its_own_limit(self):
+        """30 Dec: 4 in gold and silver, the others keep the common limit of 2."""
+        trend, orb, silver, eur = self.eng.workers
+        ai = lambda symbol: SimpleNamespace(magic=int(config.MAGIC_NUMBER), symbol=symbol, type=fake.POSITION_TYPE_BUY)
+        with (mock.patch.object(self.eng.mt5, "all_positions", return_value=[ai("XAUUSD"), ai("EURUSD"), ai("EURUSD")]) as p,
+              mock.patch.object(config, "CITY_GROUP_MAX_SAME_FOR", {"gold/silver": 4})):
+            trend.pos = orb.pos = {"kind": "mt5", "side": 1}
+            self.assertEqual(self.eng.exposure_block(silver, 1), "")         # the fourth one fits
+            self.assertIn("other way", self.eng.exposure_block(silver, -1))  # never against, as before
+            self.assertIn("2 trades", self.eng.exposure_block(eur, 1))       # EUR/USD: still at most 2
+            p.return_value = [ai("XAUUSD"), ai("XAGUSD")]
+            self.assertIn("4 trades", self.eng.exposure_block(silver, 1))    # the fifth one does not
 
     def test_the_ai_bot_counts_too(self):
         trend = self.eng.workers[0]

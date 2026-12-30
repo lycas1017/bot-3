@@ -2493,7 +2493,8 @@ class CityEngine:
         8 Dec evening: only trades at the same broker count: the funds in MT5 (QQQM, IWM) and the options in
         Alpaca (QQQ, IWM) are separate accounts and do not get in each other's way.
         10 Dec: a currency pair without a group is a group by itself, and CITY_CURRENCY_MAX_SAME limits the
-        bets in one direction on each currency (see currency_legs)."""
+        bets in one direction on each currency (see currency_legs).
+        30 Dec: a group can have its own limit in CITY_GROUP_MAX_SAME_FOR (gold and silver)."""
         live = w.live
         bets = self.open_bets(w, live)
         g = self.exposure_group(w.market)
@@ -2502,7 +2503,7 @@ class CityEngine:
             opp = sum(1 for m, s in bets if s != side and self.exposure_group(m) == g)
             if opp and cfg("CITY_GROUP_BLOCK_OPPOSITE", True):
                 return f"an open trade on {g} points the other way"
-            cap = int(cfg("CITY_GROUP_MAX_SAME", 2) or 0)
+            cap = int((cfg("CITY_GROUP_MAX_SAME_FOR", {}) or {}).get(g, cfg("CITY_GROUP_MAX_SAME", 2)) or 0)
             if cap > 0 and same >= cap:
                 return f"{same} trades already open on {g}"
         # 10 Dec: by currency too. BUY EURUSD and BUY GBPUSD are two bets that the dollar will fall: a third one (BUY

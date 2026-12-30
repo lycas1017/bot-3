@@ -1,5 +1,16 @@
 # Decisions
 
+## 30 Dec 2026, evening: three helpers for GOLD ORB, 22 robots paused (the owner's decision, demo account)
+
+- **GOLD ORB has three helpers instead of one** (`CITY_HELPERS`). It is the only robot with a real profit both on 28 and 29 Dec
+  (+520 USD) and on 30 Dec (+780 USD from 5 trades). The 11 helpers together lost 248 USD on 30 Dec, so the others got no more.
+- **The limit for gold and silver is 4 trades in the same direction instead of 2** (`CITY_GROUP_MAX_SAME_FOR`): otherwise the
+  new helpers could not enter. It holds for every robot on gold and silver. All other limits stay at 2.
+- **The price:** a losing signal of GOLD ORB costs about four times its own stop (about 700 USD at a balance of 77,000 USD)
+  instead of two. Five winning trades are not a proof.
+- **22 losing robots are paused** in `logs/city_control.json`, without a restart. They do not trade, but they still vote.
+- **Back:** `CITY_GROUP_MAX_SAME_FOR = {}` and one magic for GOLD ORB in `CITY_HELPERS`, then a restart.
+
 ## 30 Dec 2026: helpers and all hours (the owner's decision, demo account)
 
 - **One helper for each of the 11 robots that made money on 28 and 29 Dec** (`CITY_HELPERS`). Same market, strategy and size

@@ -44,7 +44,8 @@ class CurrencyLimit(TmpLogs):
         for w, sym in zip(self.eng.workers, self.PAIRS):
             w.symbol = sym
         self.eng.mt5.ok = True
-        for k, v in (("CITY_CURRENCY_MAX_SAME", 2), ("CITY_GROUP_MAX_SAME", 2), ("CITY_GROUP_BLOCK_OPPOSITE", True)):
+        for k, v in (("CITY_CURRENCY_MAX_SAME", 2), ("CITY_GROUP_MAX_SAME", 2), ("CITY_GROUP_MAX_SAME_FOR", {}),
+                     ("CITY_GROUP_BLOCK_OPPOSITE", True)):
             p = mock.patch.object(config, k, v)
             p.start()
             self.addCleanup(p.stop)

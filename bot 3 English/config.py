@@ -343,6 +343,9 @@ CITY_EXPOSURE_GROUPS = {
     "EUR/USD": ["EURUSD"],
 }
 CITY_GROUP_MAX_SAME = 2
+# 30 Dec evening (the owner's decision, demo account): a group can have its own limit. Gold and silver: 4, so that GOLD ORB
+# and its three helpers fit. It holds for every robot in the group. {} = the common limit everywhere, as before.
+CITY_GROUP_MAX_SAME_FOR = {"gold/silver": 4}
 CITY_GROUP_BLOCK_OPPOSITE = True
 # 10 Dec: the currencies. Every pair is a bet on two currencies: BUY EURUSD = euro up and dollar down, BUY USDJPY =
 # dollar up. At most this many trades at once may bet in the same direction on one currency (BUY EURUSD and
@@ -500,28 +503,30 @@ if CITY_ALL_HOURS:
     CITY_WORKERS = [dict(w, asia=True, sessions=["asia", "london", "us", "night"])
                     if w["broker"] == "mt5" and w["strategy"] != "f369" and not w.get("max_margin_percent") else w
                     for w in CITY_WORKERS]
-# 30 Dec: one helper for each robot that made money on 28 and 29 Dec: {robot: the helper's magic}. The helper has the
-# same market, strategy and size rule, but its own magic, trades and result. It enters only together with its robot, and
-# the limits on related markets count it as a separate trade. {} = no helpers.
+# 30 Dec: one helper for each robot that made money on 28 and 29 Dec: {robot: the helper's magic}, or a tuple of magics for
+# several helpers (GOLD ORB has three since the evening of 30 Dec). A helper has the same market, strategy and size rule,
+# but its own magic, trades and result. It enters only together with its robot, and the limits on related markets count
+# it as a separate trade. {} = no helpers.
 CITY_HELPERS = {
-    "GOLD ORB": 20260872, "SILVER ORB": 20260873, "EURUSD 369": 20260874, "SILVER VWAP": 20260875,
+    "GOLD ORB": (20260872, 20260883, 20260884), "SILVER ORB": 20260873, "EURUSD 369": 20260874, "SILVER VWAP": 20260875,
     "AUDUSD ORB": 20260876, "USDCHF ORB": 20260877, "QQQM ORB": 20260878, "PALLADIUM VWAP": 20260879,
     "QQQM TREND": 20260880, "PALLADIUM ORB": 20260881, "PLATINUM ORB": 20260882,
 }
 
 
 def with_helpers(workers, helpers):
-    """Every helper comes right after its robot: the robots are asked in this order, so both enter in the same cycle."""
+    """The helpers come right after their robot: the robots are asked in this order, so all enter in the same cycle."""
     out = []
     for w in workers:
         out.append(w)
-        if w["name"] in helpers:
-            out.append(dict(w, name=f"{w['name']} Helper 1", magic=helpers[w["name"]], helper_of=w["name"]))
+        magics = helpers.get(w["name"], ())
+        for i, magic in enumerate(magics if isinstance(magics, tuple) else (magics,), 1):
+            out.append(dict(w, name=f"{w['name']} Helper {i}", magic=magic, helper_of=w["name"]))
     return out
 
 
 CITY_WORKERS = with_helpers(CITY_WORKERS, CITY_HELPERS)
-CITY_LIVE_ALLOWLIST += [f"{name.lower().replace(' ', '-')}-helper-1" for name in CITY_HELPERS]
+CITY_LIVE_ALLOWLIST += [w["name"].lower().replace(" ", "-") for w in CITY_WORKERS if w.get("helper_of")]
 CITY_MAGICS = tuple(w["magic"] for w in CITY_WORKERS if w.get("magic"))
 
 

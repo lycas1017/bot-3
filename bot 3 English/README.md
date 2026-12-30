@@ -12,8 +12,9 @@ on martingale/grid increases of losing positions.
 ## Changes on 30 Dec 2026: helpers and all hours
 
 At the owner's request, for the demo account: 11 robots have a helper that enters together with them, all 41 MT5 robots
-trade in every hour their market is open, and there is a night session (23:00-02:00 in Sofia). The limits on related markets
-did not change. Why and how to go back: [`docs/DECISIONS.md`](docs/DECISIONS.md).
+trade in every hour their market is open, and there is a night session (23:00-02:00 in Sofia). In the evening GOLD ORB got
+two more helpers (three in all), the limit for gold and silver went from 2 to 4 trades in the same direction, and 22 losing
+robots were paused. The other limits did not change. Why and how to go back: [`docs/DECISIONS.md`](docs/DECISIONS.md).
 
 ## Changes on 27 Dec 2026 (evening): nothing stops the bot after a loss
 
@@ -1130,8 +1131,8 @@ the Asian hours too: from the Tokyo open (09:00 there, 02:00 in Sofia) to the Ho
   free, no keys) every 6 hours and opens no new trades from 10 min before to 20 min after a high-impact
   event for the market's currency (USD for gold, silver and the indexes; USD and EUR for EUR/USD). It applies to
   the AI bot too. Without internet: the saved calendar, and if it is old, the built-in dates of the Fed (FOMC) and NFP.
-- No stacking (CITY_EXPOSURE_GROUPS): in gold+silver and in the US indexes at most 2 trades in the same
-  direction at once (the AI bot and Telegram count too), and never against an open trade: on
+- No stacking (CITY_EXPOSURE_GROUPS): in the US indexes at most 2 trades in the same direction at once, in gold+silver
+  4 since 30 Dec (the AI bot and Telegram count too), and never against an open trade: on
   3 Dec GOLD VWAP and GOLD TREND were in a SELL on gold while the AI bot was in a BUY.
 - An emergency brake (BRAKE_DRAWDOWN_PERCENT = 10; removed on 27 Dec): if the account equity falls 10% below its highest
   value, all of the bots' trades are closed and there are no new ones until you press "Continue
